@@ -27,11 +27,21 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Prepare Android platform with Capacitor
+      - name: Add Android platform if missing
         run: |
-          rm -rf android
-          npx cap add android
-          npx cap sync android
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Apply Custom App Icons from android-res
+        run: |
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
+          rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
+          cp -rf android-res/* android/app/src/main/res/
 
       - name: Build Debug APK
         run: |
