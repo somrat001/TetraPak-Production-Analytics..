@@ -40,14 +40,46 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Apply Custom App Icons & Update Manifest
+      - name: Apply Full-Bleed Adaptive App Icons
         run: |
+          RES_DIR="android/app/src/main/res"
           if [ -n "$(ls -A temp_icons 2>/dev/null)" ]; then
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
-            rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
-            cp -rf temp_icons/* android/app/src/main/res/
+            cp -rf temp_icons/* "$RES_DIR/"
           fi
+
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            SRC="$RES_DIR/mipmap-$d/ic_launcher.png"
+            DST="$RES_DIR/mipmap-$d/ic_launcher_foreground.png"
+            if [ -f "$SRC" ]; then
+              if command -v convert >/dev/null 2>&1; then
+                SZ=$(identify -format "%wx%h" "$SRC")
+                convert "$SRC" -resize 124% -gravity center -extent "$SZ" "$DST"
+              else
+                cp -f "$SRC" "$DST"
+              fi
+            fi
+          done
+
+          rm -f "$RES_DIR/drawable-v24/ic_launcher_foreground.xml"
+          mkdir -p "$RES_DIR/drawable"
+          cat << 'EOF' > "$RES_DIR/drawable/ic_launcher_background.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <solid android:color="#07255A" />
+          </shape>
+          EOF
+
+          mkdir -p "$RES_DIR/mipmap-anydpi-v26"
+          cat << 'EOF' > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+          cp -f "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if [ -f "$MANIFEST" ]; then
             sed -i 's|android:icon="[^"]*"|android:icon="@mipmap/ic_launcher"|g' "$MANIFEST"
