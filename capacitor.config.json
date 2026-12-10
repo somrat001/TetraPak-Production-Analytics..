@@ -1,0 +1,12 @@
+{
+  "appId": "com.thenartechnologies.tetrapakanalytics",
+  "appName": "TetraPak Production Analytics",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#061a3a"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

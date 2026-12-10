@@ -1,0 +1,16 @@
+{
+  "name": "tetrapak-production-analytics",
+  "version": "1.0.0",
+  "description": "TetraPak Production Analytics - Smart Production Management System by The NAR Technologies",
+  "private": true,
+  "scripts": {
+    "sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/android": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}
