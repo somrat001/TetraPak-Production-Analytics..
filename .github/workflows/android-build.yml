@@ -24,16 +24,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Backup custom icons if present
-        run: |
-          mkdir -p temp_icons
-          if [ -d "android/res" ]; then
-            cp -rf android/res/* temp_icons/ 2>/dev/null || true
-          fi
-          if [ -d "android-res" ]; then
-            cp -rf android-res/* temp_icons/ 2>/dev/null || true
-          fi
-
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
@@ -43,14 +33,72 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Apply Custom App Icons
+      - name: Generate Custom App Icons from Embedded Logo
         run: |
-          if [ -n "$(ls -A temp_icons 2>/dev/null)" ]; then
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
-            rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
-            cp -rf temp_icons/* android/app/src/main/res/
-          fi
+          python3 - << 'EOF'
+          import base64, os, io
+          from PIL import Image, ImageDraw
+
+          b64_data = "__ICON_B64__"
+          raw = base64.b64decode(b64_data)
+          im_orig = Image.open(io.BytesIO(raw)).convert("RGBA")
+
+          def make_round(img, size):
+              r = img.resize((size, size), Image.Resampling.LANCZOS)
+              mask = Image.new("L", (size, size), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+              out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              out.paste(r, (0, 0), mask)
+              return out
+
+          def make_fg(img, size):
+              canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              inner = int(round(size * 0.72))
+              r = img.resize((inner, inner), Image.Resampling.LANCZOS)
+              off = (size - inner) // 2
+              canvas.paste(r, (off, off), r)
+              return canvas
+
+          densities = {
+              "mipmap-mdpi":    (48, 108),
+              "mipmap-hdpi":    (72, 162),
+              "mipmap-xhdpi":   (96, 216),
+              "mipmap-xxhdpi":  (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+
+          res_root = "android/app/src/main/res"
+          anydpi = os.path.join(res_root, "mipmap-anydpi-v26")
+          if os.path.isdir(anydpi):
+              for f in os.listdir(anydpi):
+                  os.remove(os.path.join(anydpi, f))
+              os.rmdir(anydpi)
+
+          for fpath in [
+              os.path.join(res_root, "drawable-v24/ic_launcher_foreground.xml"),
+              os.path.join(res_root, "drawable/ic_launcher_background.xml"),
+          ]:
+              if os.path.exists(fpath):
+                  os.remove(fpath)
+
+          for folder, (sq_sz, fg_sz) in densities.items():
+              out_dir = os.path.join(res_root, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              im_orig.resize((sq_sz, sq_sz), Image.Resampling.LANCZOS).save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
+              make_round(im_orig, sq_sz).save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
+              make_fg(im_orig, fg_sz).save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
+
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          if os.path.exists(manifest_path):
+              with open(manifest_path, "r", encoding="utf-8") as mf:
+                  mtxt = mf.read()
+              import re
+              mtxt = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/ic_launcher"', mtxt)
+              mtxt = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/ic_launcher_round"', mtxt)
+              with open(manifest_path, "w", encoding="utf-8") as mf:
+                  mf.write(mtxt)
+          print("Successfully generated all custom icons and updated AndroidManifest.xml")
+          EOF
 
       - name: Build Debug APK
         run: |
