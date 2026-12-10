@@ -40,8 +40,12 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Apply Full-Bleed Adaptive App Icons
+      - name: Apply Exact-Fit Adaptive App Icons
         run: |
+          if ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y imagemagick
+          fi
+
           RES_DIR="android/app/src/main/res"
           if [ -n "$(ls -A temp_icons 2>/dev/null)" ]; then
             cp -rf temp_icons/* "$RES_DIR/"
@@ -51,12 +55,10 @@ jobs:
             SRC="$RES_DIR/mipmap-$d/ic_launcher.png"
             DST="$RES_DIR/mipmap-$d/ic_launcher_foreground.png"
             if [ -f "$SRC" ]; then
-              if command -v convert >/dev/null 2>&1; then
-                SZ=$(identify -format "%wx%h" "$SRC")
-                convert "$SRC" -resize 124% -gravity center -extent "$SZ" "$DST"
-              else
-                cp -f "$SRC" "$DST"
-              fi
+              W=$(identify -format "%w" "$SRC")
+              CANVAS=$((W * 225 / 100))
+              INNER=$((W * 152 / 100))
+              convert "$SRC" -resize "${INNER}x${INNER}" -background none -gravity center -extent "${CANVAS}x${CANVAS}" "$DST"
             fi
           done
 
