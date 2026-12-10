@@ -36,13 +36,13 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Apply Custom App Icons if android-res exists
+      - name: Apply Custom App Icons from android/res
         run: |
-          if [ -d "android-res" ]; then
+          if [ -d "android/res" ]; then
             rm -rf android/app/src/main/res/mipmap-anydpi-v26
             rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
             rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
-            cp -rf android-res/* android/app/src/main/res/
+            cp -rf android/res/* android/app/src/main/res/
           fi
 
       - name: Build Debug APK
