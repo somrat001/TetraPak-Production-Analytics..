@@ -24,25 +24,32 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Backup custom icons if present
+        run: |
+          mkdir -p temp_icons
+          if [ -d "android/res" ]; then
+            cp -rf android/res/* temp_icons/ 2>/dev/null || true
+          fi
+          if [ -d "android-res" ]; then
+            cp -rf android-res/* temp_icons/ 2>/dev/null || true
+          fi
+
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Add Android platform if missing
+      - name: Prepare Android platform with Capacitor
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
+          rm -rf android
+          npx cap add android
+          npx cap sync android
 
-      - name: Sync Capacitor Android
-        run: npx cap sync android
-
-      - name: Apply Custom App Icons from android/res
+      - name: Apply Custom App Icons
         run: |
-          if [ -d "android/res" ]; then
+          if [ -n "$(ls -A temp_icons 2>/dev/null)" ]; then
             rm -rf android/app/src/main/res/mipmap-anydpi-v26
             rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
             rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
-            cp -rf android/res/* android/app/src/main/res/
+            cp -rf temp_icons/* android/app/src/main/res/
           fi
 
       - name: Build Debug APK
