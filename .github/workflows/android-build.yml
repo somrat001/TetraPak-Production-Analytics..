@@ -30,18 +30,187 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Install Dependencies
+        shell: bash
         run: |
-          test -f package.json || (npm init -y && npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 --legacy-peer-deps)
-          npm install --legacy-peer-deps
+          if [ ! -f package.json ]; then
+            npm init -y
+            npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
+          if [ ! -d node_modules/@capacitor/android ]; then
+            npm install @capacitor/android@6.2.0 --legacy-peer-deps
+          fi
 
       - name: Prepare Web Files & Capacitor Config
+        shell: bash
         run: |
           mkdir -p www
-          test -f index.html && test ! -f www/index.html && cp index.html www/index.html || true
-          test -f capacitor.config.json || test -f capacitor.config.ts || printf '{\n  "appId": "com.nartech.tetrapak",\n  "appName": "TetraPak Production Analytics",\n  "webDir": "www",\n  "bundledWebRuntime": false\n}\n' > capacitor.config.json
+          if [ -f index.html ] && [ ! -f www/index.html ]; then
+            cp index.html www/index.html
+          fi
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            cat <<'EOF' > capacitor.config.json
+          {
+            "appId": "com.nartech.tetrapak",
+            "appName": "TetraPak Production Analytics",
+            "webDir": "www",
+            "bundledWebRuntime": false
+          }
+          EOF
+          fi
 
       - name: Add & Sync Android Platform
+        shell: bash
         run: |
           set -e
           rm -rf /tmp/android_res_backup
-          [ ! -d "android/app/src/main/java" ] && [ -d "android/app/src/main/res" ] && cp -
+          if [ ! -d "android/app/src/main/java" ]; then
+            echo "Android java folder missing, creating platform..."
+            if [ -d "android/app/src/main/res" ]; then
+              cp -r android/app/src/main/res /tmp/android_res_backup
+            fi
+            rm -rf android
+            npx cap add android
+            if [ -d "/tmp/android_res_backup" ]; then
+              if [ ! -d "/tmp/android_res_backup/mipmap-anydpi-v26" ]; then
+                rm -rf android/app/src/main/res/mipmap-anydpi-v26
+              fi
+              cp -rf /tmp/android_res_backup/. android/app/src/main/res/
+            fi
+          fi
+          npx cap sync android
+          echo "Android sync completed."
+
+      - name: Apply App-res Icons & Splash
+        shell: bash
+        run: |
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
+          echo "Searching for mipmap folders..."
+          while IFS= read -r d; do
+            base=$(basename "$d")
+            mkdir -p "android/app/src/main/res/$base"
+            cp -rf "$d"/. "android/app/src/main/res/$base/"
+            echo "Copied folder: $d -> android/app/src/main/res/$base"
+          done < <(find . -type d -name "mipmap-*" -not -path "./node_modules/*" -not -path "./android/*" -not -path "./.git/*")
+
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            while IFS= read -r d; do
+              mkdir -p "android/app/src/main/res/mipmap-$density"
+              cp -rf "$d"/. "android/app/src/main/res/mipmap-$density/"
+              echo "Copied density folder: $d -> android/app/src/main/res/mipmap-$density"
+            done < <(find . -type d -iname "$density" -not -path "./node_modules/*" -not -path "./android/*" -not -path "./.git/*")
+          done
+
+          ICON=$(find . -type f \( -iname "*launcher*.png" -o -iname "*icon*.png" -o -iname "*logo*.png" \) -not -iname "*splash*" -not -path "./node_modules/*" -not -path "./android/*" -not -path "./.git/*" -printf "%s %p\n" 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-)
+          if [ -z "$ICON" ]; then
+            ICON=$(find . -type f -iname "*.png" -not -iname "*splash*" -not -path "./node_modules/*" -not -path "./android/*" -not -path "./.git/*" -printf "%s %p\n" 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-)
+          fi
+
+          if [ -n "$ICON" ]; then
+            echo "Selected fallback icon: $ICON"
+            for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+              mkdir -p "android/app/src/main/res/$d"
+              cp -f "$ICON" "android/app/src/main/res/$d/ic_launcher.png"
+              cp -f "$ICON" "android/app/src/main/res/$d/ic_launcher_round.png"
+              cp -f "$ICON" "android/app/src/main/res/$d/ic_launcher_foreground.png"
+            done
+          else
+            echo "WARNING: No PNG icon file found! Listing image files in repo:"
+            find . -type f \( -iname "*.png" -o -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.webp" \) -not -path "./node_modules/*" -not -path "./android/*" -not -path "./.git/*" || true
+          fi
+
+      - name: Add Android Native Print / Save PDF Bridge
+        shell: bash
+        run: |
+          set -e
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -n 1 || true)
+          if [ -z "$MAIN_ACT" ]; then
+            echo "ERROR: MainActivity.java not found in android/app/src/main/java"
+            ls -la android/app/src/main/ || true
+            exit 1
+          fi
+          echo "Patching: $MAIN_ACT"
+          PKG=$(grep '^package ' "$MAIN_ACT" | head -n 1)
+          echo "$PKG" > "$MAIN_ACT"
+          cat <<'EOF' >> "$MAIN_ACT"
+
+          import android.content.Context;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.print.PrintAttributes;
+          import android.print.PrintDocumentAdapter;
+          import android.print.PrintManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private WebView printWebView;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
+                  }
+              }
+
+              private class AndroidPrintBridge {
+                  @JavascriptInterface
+                  public void printHtml(final String jobName, final String htmlContent) {
+                      runOnUiThread(() -> {
+                          if (isFinishing() || isDestroyed()) return;
+                          final WebView wv = new WebView(MainActivity.this);
+                          wv.getSettings().setJavaScriptEnabled(false);
+                          wv.getSettings().setAllowFileAccess(true);
+                          wv.getSettings().setDefaultTextEncodingName("utf-8");
+                          printWebView = wv;
+
+                          wv.setWebViewClient(new WebViewClient() {
+                              private boolean printStarted = false;
+
+                              @Override
+                              public void onPageFinished(WebView view, String url) {
+                                  if (printStarted) return;
+                                  printStarted = true;
+                                  new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                      if (isFinishing() || isDestroyed()) return;
+                                      PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                                      if (pm == null) return;
+                                      String safeJob = (jobName == null || jobName.trim().isEmpty())
+                                              ? "Production_Report"
+                                              : jobName.trim().replaceAll("[^a-zA-Z0-9_ -]+", "_");
+                                      PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeJob);
+                                      PrintAttributes attrs = new PrintAttributes.Builder()
+                                              .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                              .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                                              .build();
+                                      pm.print(safeJob, adapter, attrs);
+                                  }, 300);
+                              }
+                          });
+
+                          String content = (htmlContent == null) ? "" : htmlContent;
+                          wv.loadDataWithBaseURL("https://localhost/", content, "text/html", "UTF-8", null);
+                      });
+                  }
+              }
+          }
+          EOF
+          echo "Print bridge added successfully."
+
+      - name: Build Debug APK
+        shell: bash
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TetraPak-Production-Analytics-APK
+          path: android/app/build/outputs/apk/debug/*.apk
