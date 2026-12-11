@@ -60,17 +60,15 @@ jobs:
           EOF
           fi
 
-      - name: Add, Sync Android & Apply Icons
+      - name: Add & Sync Android Platform
         shell: bash
         run: |
           set -e
           rm -rf /tmp/custom_android_res /tmp/android_main_res_backup
-
           if [ -d "android/res" ]; then
             echo "Backing up custom icons from android/res..."
             cp -r android/res /tmp/custom_android_res
           fi
-
           if [ ! -d "android/app/src/main/java" ]; then
             if [ -d "android/app/src/main/res" ]; then
               cp -r android/app/src/main/res /tmp/android_main_res_backup
@@ -81,21 +79,40 @@ jobs:
               cp -rf /tmp/android_main_res_backup/. android/app/src/main/res/
             fi
           fi
-
           npx cap sync android
 
+      - name: Apply Full-Bleed App Icon
+        shell: bash
+        run: |
+          set -e
+          RES_MAIN="android/app/src/main/res"
+          rm -rf "$RES_MAIN/mipmap-anydpi-v26" "$RES_MAIN"/mipmap-anydpi* "$RES_MAIN"/drawable-v24/ic_launcher_foreground.xml 2>/dev/null || true
+
           if [ -d "/tmp/custom_android_res" ]; then
-            echo "Applying custom icons from android/res..."
-            rm -rf android/app/src/main/res/mipmap-anydpi-v26
-            cp -rf /tmp/custom_android_res/. android/app/src/main/res/
-            find android/app/src/main/res -name ".gitkeep" -delete
-            echo "Custom icons applied successfully!"
-            ls -la android/app/src/main/res/
-            ls -la android/app/src/main/res/mipmap-xxxhdpi/ || true
-          else
-            echo "WARNING: android/res folder not found!"
+            find /tmp/custom_android_res -name ".gitkeep" -delete 2>/dev/null || true
+            cp -rf /tmp/custom_android_res/. "$RES_MAIN/"
           fi
 
+          for d in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do
+            SRC_IMG=""
+            for cand in "$RES_MAIN/$d/ic_launcher.png" "$RES_MAIN/$d/ic_launcher_foreground.png" "$RES_MAIN/$d/ic_launcher_round.png"; do
+              if [ -f "$cand" ]; then
+                SRC_IMG="$cand"
+                break
+              fi
+            done
+            if [ -n "$SRC_IMG" ]; then
+              mkdir -p "$RES_MAIN/$d"
+              cp -f "$SRC_IMG" "$RES_MAIN/$d/ic_launcher.png"
+              cp -f "$SRC_IMG" "$RES_MAIN/$d/ic_launcher_round.png"
+              rm -f "$RES_MAIN/$d/ic_launcher.webp" "$RES_MAIN/$d/ic_launcher_round.webp" "$RES_MAIN/$d/ic_launcher_foreground.webp" "$RES_MAIN/$d/ic_launcher_foreground.png" "$RES_MAIN/$d/ic_launcher.xml" "$RES_MAIN/$d/ic_launcher_round.xml" 2>/dev/null || true
+              echo "Full logo set for $d from $SRC_IMG"
+            fi
+          done
+
+          find "$RES_MAIN" -name "ic_launcher*.xml" -delete 2>/dev/null || true
+          echo "=== Final mipmap contents ==="
+          ls -la "$RES_MAIN"/mipmap-*/ic_launcher* 2>/dev/null || true
       - name: Add Android Native Print / Save PDF Bridge
         shell: bash
         run: |
