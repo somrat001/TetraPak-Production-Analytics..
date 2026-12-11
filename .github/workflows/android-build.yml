@@ -2,7 +2,9 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 jobs:
@@ -24,78 +26,95 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Backup android/res icons
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Dependencies
         run: |
-          mkdir -p temp_icons
-          if [ -d "android/res" ]; then
-            cp -rf android/res/* temp_icons/ 2>/dev/null || true
+          if [ ! -f package.json ]; then
+            npm init -y
+            npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
           fi
 
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-
-      - name: Prepare Android platform with Capacitor
+      - name: Prepare Web Files & Capacitor Config
         run: |
-          rm -rf android
-          npx cap add android
+          mkdir -p www
+          if [ -f index.html ] && [ ! -f www/index.html ]; then
+            cp index.html www/index.html
+          fi
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            cat <<'EOF' > capacitor.config.json
+          {
+            "appId": "com.nartech.tetrapak",
+            "appName": "TetraPak Production Analytics",
+            "webDir": "www",
+            "bundledWebRuntime": false
+          }
+          EOF
+          fi
+
+      - name: Add & Sync Android Platform
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
           npx cap sync android
 
-      - name: Apply Exact-Fit Adaptive App Icons
+      - name: Add Android Native Print / Save PDF Bridge
         run: |
-          if ! command -v convert >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y imagemagick
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          if [ -z "$MAIN_ACT" ]; then
+            echo "MainActivity.java not found!"
+            exit 1
           fi
+          PKG=$(grep '^package ' "$MAIN_ACT" | head -n 1)
+          echo "$PKG" > "$MAIN_ACT"
+          cat <<'EOF' >> "$MAIN_ACT"
 
-          RES_DIR="android/app/src/main/res"
-          if [ -n "$(ls -A temp_icons 2>/dev/null)" ]; then
-            cp -rf temp_icons/* "$RES_DIR/"
-          fi
+          import android.content.Context;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.print.PrintAttributes;
+          import android.print.PrintDocumentAdapter;
+          import android.print.PrintManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import com.getcapacitor.BridgeActivity;
 
-          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            SRC="$RES_DIR/mipmap-$d/ic_launcher.png"
-            DST="$RES_DIR/mipmap-$d/ic_launcher_foreground.png"
-            if [ -f "$SRC" ]; then
-              W=$(identify -format "%w" "$SRC")
-              CANVAS=$((W * 225 / 100))
-              INNER=$((W * 152 / 100))
-              convert "$SRC" -resize "${INNER}x${INNER}" -background none -gravity center -extent "${CANVAS}x${CANVAS}" "$DST"
-            fi
-          done
+          public class MainActivity extends BridgeActivity {
+              private WebView printWebView;
 
-          rm -f "$RES_DIR/drawable-v24/ic_launcher_foreground.xml"
-          mkdir -p "$RES_DIR/drawable"
-          cat << 'EOF' > "$RES_DIR/drawable/ic_launcher_background.xml"
-          <?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <solid android:color="#07255A" />
-          </shape>
-          EOF
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
+                  }
+              }
 
-          mkdir -p "$RES_DIR/mipmap-anydpi-v26"
-          cat << 'EOF' > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml"
-          <?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@drawable/ic_launcher_background" />
-              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
-          </adaptive-icon>
-          EOF
+              private class AndroidPrintBridge {
+                  @JavascriptInterface
+                  public void printHtml(final String jobName, final String htmlContent) {
+                      runOnUiThread(() -> {
+                          if (isFinishing() || isDestroyed()) return;
+                          final WebView wv = new WebView(MainActivity.this);
+                          wv.getSettings().setJavaScriptEnabled(false);
+                          wv.getSettings().setAllowFileAccess(true);
+                          wv.getSettings().setDefaultTextEncodingName("utf-8");
+                          printWebView = wv;
 
-          cp -f "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+                          wv.setWebViewClient(new WebViewClient() {
+                              private boolean printStarted = false;
 
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ]; then
-            sed -i 's|android:icon="[^"]*"|android:icon="@mipmap/ic_launcher"|g' "$MANIFEST"
-            sed -i 's|android:roundIcon="[^"]*"|android:roundIcon="@mipmap/ic_launcher_round"|g' "$MANIFEST"
-          fi
-
-      - name: Build Debug APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: TetraPak-Production-Analytics-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+                              @Override
+                              public void onPageFinished(WebView view, String url) {
+                                  if (printStarted) return;
+                                  printStarted = true;
+                                  new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                      if (isFinishing() || isDestroyed()) return;
+                                      PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                                      if
