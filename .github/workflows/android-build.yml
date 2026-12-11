@@ -103,9 +103,16 @@ jobs:
             done
             if [ -n "$SRC_IMG" ]; then
               mkdir -p "$RES_MAIN/$d"
-              cp -f "$SRC_IMG" "$RES_MAIN/$d/ic_launcher.png"
-              cp -f "$SRC_IMG" "$RES_MAIN/$d/ic_launcher_round.png"
-              rm -f "$RES_MAIN/$d/ic_launcher.webp" "$RES_MAIN/$d/ic_launcher_round.webp" "$RES_MAIN/$d/ic_launcher_foreground.webp" "$RES_MAIN/$d/ic_launcher_foreground.png" "$RES_MAIN/$d/ic_launcher.xml" "$RES_MAIN/$d/ic_launcher_round.xml" 2>/dev/null || true
+              if [ "$SRC_IMG" != "$RES_MAIN/$d/ic_launcher.png" ]; then
+                cp -f "$SRC_IMG" "$RES_MAIN/$d/ic_launcher.png"
+              fi
+              if [ "$SRC_IMG" != "$RES_MAIN/$d/ic_launcher_round.png" ]; then
+                cp -f "$SRC_IMG" "$RES_MAIN/$d/ic_launcher_round.png"
+              fi
+              rm -f "$RES_MAIN/$d/ic_launcher.webp" "$RES_MAIN/$d/ic_launcher_round.webp" "$RES_MAIN/$d/ic_launcher_foreground.webp" "$RES_MAIN/$d/ic_launcher.xml" "$RES_MAIN/$d/ic_launcher_round.xml" 2>/dev/null || true
+              if [ "$SRC_IMG" != "$RES_MAIN/$d/ic_launcher_foreground.png" ]; then
+                rm -f "$RES_MAIN/$d/ic_launcher_foreground.png" 2>/dev/null || true
+              fi
               echo "Full logo set for $d from $SRC_IMG"
             fi
           done
