@@ -57,64 +57,11 @@ jobs:
 
       - name: Add & Sync Android Platform
         run: |
-          if [ ! -d android ]; then
+          if [ ! -d "android/app/src/main/java" ]; then
+            if [ -d "android/app/src/main/res" ]; then
+              cp -r android/app/src/main/res /tmp/android_res_backup
+            fi
+            rm -rf android
             npx cap add android
-          fi
-          npx cap sync android
-
-      - name: Add Android Native Print / Save PDF Bridge
-        run: |
-          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
-          if [ -z "$MAIN_ACT" ]; then
-            echo "MainActivity.java not found!"
-            exit 1
-          fi
-          PKG=$(grep '^package ' "$MAIN_ACT" | head -n 1)
-          echo "$PKG" > "$MAIN_ACT"
-          cat <<'EOF' >> "$MAIN_ACT"
-
-          import android.content.Context;
-          import android.os.Bundle;
-          import android.os.Handler;
-          import android.os.Looper;
-          import android.print.PrintAttributes;
-          import android.print.PrintDocumentAdapter;
-          import android.print.PrintManager;
-          import android.webkit.JavascriptInterface;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-          import com.getcapacitor.BridgeActivity;
-
-          public class MainActivity extends BridgeActivity {
-              private WebView printWebView;
-
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  if (this.bridge != null && this.bridge.getWebView() != null) {
-                      this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
-                  }
-              }
-
-              private class AndroidPrintBridge {
-                  @JavascriptInterface
-                  public void printHtml(final String jobName, final String htmlContent) {
-                      runOnUiThread(() -> {
-                          if (isFinishing() || isDestroyed()) return;
-                          final WebView wv = new WebView(MainActivity.this);
-                          wv.getSettings().setJavaScriptEnabled(false);
-                          wv.getSettings().setAllowFileAccess(true);
-                          wv.getSettings().setDefaultTextEncodingName("utf-8");
-                          printWebView = wv;
-
-                          wv.setWebViewClient(new WebViewClient() {
-                              private boolean printStarted = false;
-
-                              @Override
-                              public void onPageFinished(WebView view, String url) {
-                                  if (printStarted) return;
-                                  printStarted = true;
-                                  new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                                      if (isFinishing() || isDestroyed()) return;
-                                      PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
-                                      if
+            if [ -d "/tmp/android_res_backup" ]; then
+              cp -rf /tmp/android_res_backup/. android/app/src/main/res
