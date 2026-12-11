@@ -31,37 +31,107 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          if [ ! -f package.json ]; then
-            npm init -y
-            npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 --legacy-peer-deps
-          else
-            npm install --legacy-peer-deps
-          fi
+          test -f package.json || (npm init -y && npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 --legacy-peer-deps)
+          npm install --legacy-peer-deps
 
       - name: Prepare Web Files & Capacitor Config
         run: |
           mkdir -p www
-          if [ -f index.html ] && [ ! -f www/index.html ]; then
-            cp index.html www/index.html
-          fi
-          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
-            cat <<'EOF' > capacitor.config.json
-          {
-            "appId": "com.nartech.tetrapak",
-            "appName": "TetraPak Production Analytics",
-            "webDir": "www",
-            "bundledWebRuntime": false
-          }
-          EOF
-          fi
+          test -f index.html && test ! -f www/index.html && cp index.html www/index.html || true
+          test -f capacitor.config.json || test -f capacitor.config.ts || printf '{\n  "appId": "com.nartech.tetrapak",\n  "appName": "TetraPak Production Analytics",\n  "webDir": "www",\n  "bundledWebRuntime": false\n}\n' > capacitor.config.json
 
       - name: Add & Sync Android Platform
         run: |
-          if [ ! -d "android/app/src/main/java" ]; then
-            if [ -d "android/app/src/main/res" ]; then
-              cp -r android/app/src/main/res /tmp/android_res_backup
-            fi
-            rm -rf android
-            npx cap add android
-            if [ -d "/tmp/android_res_backup" ]; then
-              cp -rf /tmp/android_res_backup/. android/app/src/main/res
+          set -e
+          rm -rf /tmp/android_res_backup
+          [ ! -d "android/app/src/main/java" ] && [ -d "android/app/src/main/res" ] && cp -r android/app/src/main/res /tmp/android_res_backup || true
+          [ ! -d "android/app/src/main/java" ] && rm -rf android && npx cap add android || true
+          [ -d "/tmp/android_res_backup" ] && cp -rf /tmp/android_res_backup/. android/app/src/main/res/ || true
+          npx cap sync android
+
+      - name: Add Android Native Print / Save PDF Bridge
+        run: |
+          set -e
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          test -n "$MAIN_ACT" || (echo "MainActivity.java not found!" && exit 1)
+          PKG=$(grep '^package ' "$MAIN_ACT" | head -n 1)
+          echo "$PKG" > "$MAIN_ACT"
+          cat <<'EOF' >> "$MAIN_ACT"
+
+          import android.content.Context;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.print.PrintAttributes;
+          import android.print.PrintDocumentAdapter;
+          import android.print.PrintManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private WebView printWebView;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
+                  }
+              }
+
+              private class AndroidPrintBridge {
+                  @JavascriptInterface
+                  public void printHtml(final String jobName, final String htmlContent) {
+                      runOnUiThread(() -> {
+                          if (isFinishing() || isDestroyed()) return;
+                          final WebView wv = new WebView(MainActivity.this);
+                          wv.getSettings().setJavaScriptEnabled(false);
+                          wv.getSettings().setAllowFileAccess(true);
+                          wv.getSettings().setDefaultTextEncodingName("utf-8");
+                          printWebView = wv;
+
+                          wv.setWebViewClient(new WebViewClient() {
+                              private boolean printStarted = false;
+
+                              @Override
+                              public void onPageFinished(WebView view, String url) {
+                                  if (printStarted) return;
+                                  printStarted = true;
+                                  new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                      if (isFinishing() || isDestroyed()) return;
+                                      PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                                      if (pm == null) return;
+                                      String safeJob = (jobName == null || jobName.trim().isEmpty())
+                                              ? "Production_Report"
+                                              : jobName.trim().replaceAll("[^a-zA-Z0-9_ -]+", "_");
+                                      PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(safeJob);
+                                      PrintAttributes attrs = new PrintAttributes.Builder()
+                                              .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                              .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                                              .build();
+                                      pm.print(safeJob, adapter, attrs);
+                                  }, 300);
+                              }
+                          });
+
+                          String content = (htmlContent == null) ? "" : htmlContent;
+                          wv.loadDataWithBaseURL("https://localhost/", content, "text/html", "UTF-8", null);
+                      });
+                  }
+              }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TetraPak-Production-Analytics-APK
+          path: android/app/build/outputs/apk/debug/*.apk
