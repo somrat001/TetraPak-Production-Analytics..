@@ -46,8 +46,20 @@ jobs:
           rm -rf /tmp/android_res_backup
           [ ! -d "android/app/src/main/java" ] && [ -d "android/app/src/main/res" ] && cp -r android/app/src/main/res /tmp/android_res_backup || true
           [ ! -d "android/app/src/main/java" ] && rm -rf android && npx cap add android || true
+          [ -d "/tmp/android_res_backup" ] && [ ! -d "/tmp/android_res_backup/mipmap-anydpi-v26" ] && rm -rf android/app/src/main/res/mipmap-anydpi-v26 || true
           [ -d "/tmp/android_res_backup" ] && cp -rf /tmp/android_res_backup/. android/app/src/main/res/ || true
           npx cap sync android
+
+      - name: Apply App-res Icons & Splash
+        run: |
+          set -e
+          RES_SRC=$(find . -maxdepth 3 -type d \( -iname "app-res" -o -iname "app_res" -o -iname "appres" -o -path "./app/res" -o -path "./App/res" -o -path "./res" \) -not -path "./node_modules/*" -not -path "./android/*" | head -n 1)
+          [ -n "$RES_SRC" ] && echo "Found custom res folder: $RES_SRC" || echo "No separate app-res folder found (using android/app/src/main/res if present)"
+          [ -n "$RES_SRC" ] && [ ! -d "$RES_SRC/mipmap-anydpi-v26" ] && rm -rf android/app/src/main/res/mipmap-anydpi-v26 || true
+          [ -n "$RES_SRC" ] && cp -rf "$RES_SRC"/. android/app/src/main/res/ || true
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do [ -n "$RES_SRC" ] && [ -d "$RES_SRC/$d" ] && mkdir -p "android/app/src/main/res/mipmap-$d" && cp -rf "$RES_SRC/$d"/. "android/app/src/main/res/mipmap-$d/" && rm -rf "android/app/src/main/res/$d" || true; done
+          echo "=== Final android res folders ==="
+          ls -la android/app/src/main/res/
 
       - name: Add Android Native Print / Save PDF Bridge
         run: |
