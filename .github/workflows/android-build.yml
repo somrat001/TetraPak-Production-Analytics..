@@ -121,20 +121,40 @@ jobs:
           echo "=== Final mipmap contents ==="
           ls -la "$RES_MAIN"/mipmap-*/ic_launcher* 2>/dev/null || true
 
-      - name: Add Android Native Print / Save PDF Bridge
+      - name: Configure Storage Permissions in AndroidManifest
+        shell: bash
+        run: |
+          set -e
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            if ! grep -q "WRITE_EXTERNAL_STORAGE" "$MANIFEST"; then
+              sed -i 's|<application|    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n\n    <application|' "$MANIFEST"
+            fi
+          fi
+
+      - name: Add Android Native Print & Offline File Bridge
         shell: bash
         run: |
           set -e
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -n 1 || true)
           if [ -z "$MAIN_ACT" ]; then
-            echo "ERROR: MainActivity.java not found"
+            echo "ERROR: MainActivity.java not found in android/app/src/main/java"
+            ls -la android/app/src/main/ || true
             exit 1
           fi
+          echo "Patching: $MAIN_ACT"
           PKG=$(grep '^package ' "$MAIN_ACT" | head -n 1)
           echo "$PKG" > "$MAIN_ACT"
           cat <<'EOF' >> "$MAIN_ACT"
 
+          import android.content.ContentResolver;
+          import android.content.ContentUris;
+          import android.content.ContentValues;
           import android.content.Context;
+          import android.content.Intent;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.Build;
           import android.os.Bundle;
           import android.os.Environment;
           import android.os.Handler;
@@ -142,14 +162,24 @@ jobs:
           import android.print.PrintAttributes;
           import android.print.PrintDocumentAdapter;
           import android.print.PrintManager;
+          import android.provider.MediaStore;
+          import android.util.Base64;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import com.getcapacitor.BridgeActivity;
+          import java.io.ByteArrayOutputStream;
           import java.io.File;
+          import java.io.FileInputStream;
           import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.nio.charset.StandardCharsets;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
 
           public class MainActivity extends BridgeActivity {
+              private static final String APP_FOLDER = "TetraPak Production Analytics";
               private WebView printWebView;
 
               @Override
@@ -161,24 +191,211 @@ jobs:
                   }
               }
 
+              private String sanitizeFilename(String raw) {
+                  String name = (raw == null || raw.trim().isEmpty()) ? "TetraPak_File.json" : raw.trim();
+                  name = name.replace("\\", "_").replace("/", "_").replaceAll("[:*?\"<>|]+", "_");
+                  return name;
+              }
+
+              private byte[] readAllBytesCompat(InputStream in) throws Exception {
+                  ByteArrayOutputStream out = new ByteArrayOutputStream();
+                  byte[] buf = new byte[8192];
+                  int n;
+                  while ((n = in.read(buf)) != -1) {
+                      out.write(buf, 0, n);
+                  }
+                  return out.toByteArray();
+              }
+
+              private String writeBytesToAppFolder(String filename, byte[] data, String mimeType) {
+                  JSONObject res = new JSONObject();
+                  String safeName = sanitizeFilename(filename);
+                  String mime = (mimeType == null || mimeType.trim().isEmpty()) ? "application/octet-stream" : mimeType.trim();
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          ContentResolver resolver = getContentResolver();
+                          String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + APP_FOLDER + "/";
+                          Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+
+                          String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND (" +
+                                  MediaStore.MediaColumns.RELATIVE_PATH + "=? OR " +
+                                  MediaStore.MediaColumns.RELATIVE_PATH + "=?)";
+                          String[] selArgs = new String[]{safeName, relPath, Environment.DIRECTORY_DOWNLOADS + "/" + APP_FOLDER};
+                          Uri existingUri = null;
+                          try (Cursor c = resolver.query(collection, new String[]{MediaStore.MediaColumns._ID}, selection, selArgs, null)) {
+                              if (c != null && c.moveToFirst()) {
+                                  long id = c.getLong(0);
+                                  existingUri = ContentUris.withAppendedId(collection, id);
+                              }
+                          }
+
+                          Uri targetUri = existingUri;
+                          if (targetUri == null) {
+                              ContentValues values = new ContentValues();
+                              values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                              values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                              values.put(MediaStore.MediaColumns.RELATIVE_PATH, relPath);
+                              values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                              targetUri = resolver.insert(collection, values);
+                          }
+                          if (targetUri == null) {
+                              throw new Exception("Unable to create file in Downloads/" + APP_FOLDER);
+                          }
+                          try (OutputStream os = resolver.openOutputStream(targetUri, "wt")) {
+                              if (os == null) throw new Exception("Unable to open output stream");
+                              os.write(data);
+                              os.flush();
+                          }
+                          if (existingUri == null) {
+                              ContentValues done = new ContentValues();
+                              done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                              resolver.update(targetUri, done, null, null);
+                          }
+                      } else {
+                          File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                          File folder = new File(downloads, APP_FOLDER);
+                          if (!folder.exists() && !folder.mkdirs()) {
+                              throw new Exception("Unable to create folder");
+                          }
+                          File targetFile = new File(folder, safeName);
+                          try (FileOutputStream fos = new FileOutputStream(targetFile)) {
+                              fos.write(data);
+                              fos.flush();
+                          }
+                      }
+                      res.put("ok", true);
+                      res.put("filename", safeName);
+                      res.put("path", "Downloads/" + APP_FOLDER + "/" + safeName);
+                  } catch (Exception e) {
+                      try {
+                          res.put("ok", false);
+                          res.put("error", e.getMessage() != null ? e.getMessage() : "Save failed");
+                      } catch (Exception ignored) {}
+                  }
+                  return res.toString();
+              }
+
               private class AndroidFileBridge {
                   @JavascriptInterface
-                  public boolean saveToFolder(String filename, String content) {
+                  public String saveToFolder(String filename, String content, String mimeType) {
+                      byte[] bytes = (content == null ? "" : content).getBytes(StandardCharsets.UTF_8);
+                      return writeBytesToAppFolder(filename, bytes, mimeType);
+                  }
+
+                  @JavascriptInterface
+                  public String saveBase64ToFolder(String filename, String base64Data, String mimeType) {
                       try {
-                          File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                          File customFolder = new File(downloads, "TetraPak Production Analytics");
-                          if (!customFolder.exists()) {
-                              customFolder.mkdirs();
-                          }
-                          File targetFile = new File(customFolder, filename);
-                          FileOutputStream fos = new FileOutputStream(targetFile);
-                          fos.write(content.getBytes("UTF-8"));
-                          fos.close();
-                          return true;
+                          byte[] bytes = Base64.decode(base64Data == null ? "" : base64Data, Base64.DEFAULT);
+                          return writeBytesToAppFolder(filename, bytes, mimeType);
                       } catch (Exception e) {
-                          e.printStackTrace();
+                          return "{\"ok\":false,\"error\":\"Invalid base64 data\"}";
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public String listFiles() {
+                      JSONArray arr = new JSONArray();
+                      try {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                              ContentResolver resolver = getContentResolver();
+                              String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + APP_FOLDER + "/";
+                              Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                              String[] projection = new String[]{
+                                      MediaStore.MediaColumns.DISPLAY_NAME,
+                                      MediaStore.MediaColumns.SIZE,
+                                      MediaStore.MediaColumns.DATE_MODIFIED
+                              };
+                              String selection = "(" + MediaStore.MediaColumns.RELATIVE_PATH + "=? OR " +
+                                      MediaStore.MediaColumns.RELATIVE_PATH + "=?) AND " +
+                                      MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
+                              String[] selArgs = new String[]{relPath, Environment.DIRECTORY_DOWNLOADS + "/" + APP_FOLDER, "%.json"};
+                              try (Cursor c = resolver.query(collection, projection, selection, selArgs, MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
+                                  if (c != null) {
+                                      while (c.moveToNext()) {
+                                          JSONObject obj = new JSONObject();
+                                          obj.put("name", c.getString(0));
+                                          obj.put("size", c.getLong(1));
+                                          obj.put("modified", c.getLong(2) * 1000L);
+                                          arr.put(obj);
+                                      }
+                                  }
+                              }
+                          } else {
+                              File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                              File folder = new File(downloads, APP_FOLDER);
+                              File[] files = folder.listFiles();
+                              if (files != null) {
+                                  for (File f : files) {
+                                      if (f.isFile() && f.getName().toLowerCase().endsWith(".json")) {
+                                          JSONObject obj = new JSONObject();
+                                          obj.put("name", f.getName());
+                                          obj.put("size", f.length());
+                                          obj.put("modified", f.lastModified());
+                                          arr.put(obj);
+                                      }
+                                  }
+                              }
+                          }
+                      } catch (Exception ignored) {}
+                      return arr.toString();
+                  }
+
+                  @JavascriptInterface
+                  public String readFile(String filename) {
+                      JSONObject res = new JSONObject();
+                      String safeName = sanitizeFilename(filename);
+                      try {
+                          byte[] data = null;
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                              ContentResolver resolver = getContentResolver();
+                              String relPath = Environment.DIRECTORY_DOWNLOADS + "/" + APP_FOLDER + "/";
+                              Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                              String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND (" +
+                                      MediaStore.MediaColumns.RELATIVE_PATH + "=? OR " +
+                                      MediaStore.MediaColumns.RELATIVE_PATH + "=?)";
+                              String[] selArgs = new String[]{safeName, relPath, Environment.DIRECTORY_DOWNLOADS + "/" + APP_FOLDER};
+                              try (Cursor c = resolver.query(collection, new String[]{MediaStore.MediaColumns._ID}, selection, selArgs, null)) {
+                                  if (c != null && c.moveToFirst()) {
+                                      Uri uri = ContentUris.withAppendedId(collection, c.getLong(0));
+                                      try (InputStream is = resolver.openInputStream(uri)) {
+                                          if (is != null) data = readAllBytesCompat(is);
+                                      }
+                                  }
+                              }
+                          } else {
+                              File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                              File f = new File(new File(downloads, APP_FOLDER), safeName);
+                              if (f.exists() && f.isFile()) {
+                                  try (FileInputStream fis = new FileInputStream(f)) {
+                                      data = readAllBytesCompat(fis);
+                                  }
+                              }
+                          }
+                          if (data == null) throw new Exception("File not found");
+                          res.put("ok", true);
+                          res.put("content", new String(data, StandardCharsets.UTF_8));
+                      } catch (Exception e) {
+                          try {
+                              res.put("ok", false);
+                              res.put("error", e.getMessage() != null ? e.getMessage() : "Read failed");
+                          } catch (Exception ignored) {}
+                      }
+                      return res.toString();
+                  }
+
+                  @JavascriptInterface
+                  public boolean openUrl(final String url) {
+                      if (url == null || (!url.startsWith("https://") && !url.startsWith("http://"))) {
                           return false;
                       }
+                      runOnUiThread(() -> {
+                          try {
+                              Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                              intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                              startActivity(intent);
+                          } catch (Exception ignored) {}
+                      });
+                      return true;
                   }
               }
 
@@ -224,7 +441,7 @@ jobs:
               }
           }
           EOF
-          echo "Bridges added successfully."
+          echo "Print and Offline File bridges added successfully."
 
       - name: Build Debug APK
         shell: bash
