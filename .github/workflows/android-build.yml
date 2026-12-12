@@ -120,23 +120,23 @@ jobs:
           find "$RES_MAIN" -name "ic_launcher*.xml" -delete 2>/dev/null || true
           echo "=== Final mipmap contents ==="
           ls -la "$RES_MAIN"/mipmap-*/ic_launcher* 2>/dev/null || true
+
       - name: Add Android Native Print / Save PDF Bridge
         shell: bash
         run: |
           set -e
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" 2>/dev/null | head -n 1 || true)
           if [ -z "$MAIN_ACT" ]; then
-            echo "ERROR: MainActivity.java not found in android/app/src/main/java"
-            ls -la android/app/src/main/ || true
+            echo "ERROR: MainActivity.java not found"
             exit 1
           fi
-          echo "Patching: $MAIN_ACT"
           PKG=$(grep '^package ' "$MAIN_ACT" | head -n 1)
           echo "$PKG" > "$MAIN_ACT"
           cat <<'EOF' >> "$MAIN_ACT"
 
           import android.content.Context;
           import android.os.Bundle;
+          import android.os.Environment;
           import android.os.Handler;
           import android.os.Looper;
           import android.print.PrintAttributes;
@@ -146,6 +146,8 @@ jobs:
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import com.getcapacitor.BridgeActivity;
+          import java.io.File;
+          import java.io.FileOutputStream;
 
           public class MainActivity extends BridgeActivity {
               private WebView printWebView;
@@ -155,6 +157,28 @@ jobs:
                   super.onCreate(savedInstanceState);
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
+                      this.bridge.getWebView().addJavascriptInterface(new AndroidFileBridge(), "AndroidFileBridge");
+                  }
+              }
+
+              private class AndroidFileBridge {
+                  @JavascriptInterface
+                  public boolean saveToFolder(String filename, String content) {
+                      try {
+                          File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                          File customFolder = new File(downloads, "TetraPak Production Analytics");
+                          if (!customFolder.exists()) {
+                              customFolder.mkdirs();
+                          }
+                          File targetFile = new File(customFolder, filename);
+                          FileOutputStream fos = new FileOutputStream(targetFile);
+                          fos.write(content.getBytes("UTF-8"));
+                          fos.close();
+                          return true;
+                      } catch (Exception e) {
+                          e.printStackTrace();
+                          return false;
+                      }
                   }
               }
 
@@ -200,7 +224,7 @@ jobs:
               }
           }
           EOF
-          echo "Print bridge added successfully."
+          echo "Bridges added successfully."
 
       - name: Build Debug APK
         shell: bash
