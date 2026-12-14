@@ -216,7 +216,7 @@ jobs:
               '<resources>\n'
               '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.NoActionBar">\n'
               '        <item name="android:windowIsTranslucent">true</item>\n'
-              '        <item name="android:windowBackground">@drawable/splash_bg</item>\n'
+              '        <item name="android:windowBackground">@android:color/transparent</item>\n'
               '        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>\n'
               '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent_icon</item>\n'
               '    </style>\n'
@@ -297,20 +297,40 @@ jobs:
                   } catch (Exception ignored) {}
                   super.onCreate(savedInstanceState);
                   try {
-                      int bgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
-                      if (bgId != 0) getWindow().setBackgroundDrawableResource(bgId);
+                      int barColor = android.graphics.Color.parseColor("#06265b");
+                      getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(barColor));
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          getWindow().setStatusBarColor(barColor);
+                          getWindow().setNavigationBarColor(barColor);
+                      }
+                      int imgId = getResources().getIdentifier("nar_native_splash", "drawable", getPackageName());
+                      android.view.ViewGroup content = findViewById(android.R.id.content);
+                      if (imgId != 0 && content != null) {
+                          final android.widget.ImageView splashOverlay = new android.widget.ImageView(this);
+                          splashOverlay.setImageResource(imgId);
+                          splashOverlay.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                          splashOverlay.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                                  android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                  android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+                          content.addView(splashOverlay);
+                          new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                              try {
+                                  if (!isFinishing() && !isDestroyed()) {
+                                      splashOverlay.animate().alpha(0f).setDuration(300).withEndAction(() -> {
+                                          try {
+                                              content.removeView(splashOverlay);
+                                              getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.parseColor("#041028")));
+                                          } catch (Exception ignored) {}
+                                      }).start();
+                                  }
+                              } catch (Exception ignored) {}
+                          }, 2200);
+                      }
                   } catch (Exception ignored) {}
                   if (this.bridge != null && this.bridge.getWebView() != null) {
-                      this.bridge.getWebView().setBackgroundColor(android.graphics.Color.TRANSPARENT);
+                      this.bridge.getWebView().setBackgroundColor(android.graphics.Color.parseColor("#041028"));
                       this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidFileBridge(), "AndroidFileBridge");
-                      new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                          try {
-                              if (!isFinishing() && !isDestroyed()) {
-                                  getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.parseColor("#041028")));
-                              }
-                          } catch (Exception ignored) {}
-                      }, 2800);
                   }
               }
 
