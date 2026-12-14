@@ -153,10 +153,11 @@ jobs:
               out.write(data)
           print(f"Extracted native splash image: {out_img} ({len(data):,} bytes)")
 
+          # Full-screen splash layer-list (used ONLY on the launch theme & MainActivity window, NEVER on AppTheme/dialogs)
           splash_bg_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
-              '    <item android:drawable="@android:color/black"/>\n'
+              '    <item android:drawable="@android:color/transparent"/>\n'
               '    <item>\n'
               '        <bitmap\n'
               '            android:src="@drawable/nar_native_splash"\n'
@@ -167,45 +168,63 @@ jobs:
           with open(os.path.join(res_main, "drawable", "splash_bg.xml"), "w", encoding="utf-8") as f:
               f.write(splash_bg_xml)
 
+          # 1x1 transparent icon so Android 12+ never crops the full-bleed splash photo into a circle
+          transparent_icon_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n'
+              '    <size android:width="1dp" android:height="1dp"/>\n'
+              '    <solid android:color="@android:color/transparent"/>\n'
+              '</shape>\n'
+          )
+          with open(os.path.join(res_main, "drawable", "splash_transparent_icon.xml"), "w", encoding="utf-8") as f:
+              f.write(transparent_icon_xml)
+
+          # Patch ONLY AppTheme.NoActionBarLaunch in values/styles.xml (leave AppTheme & AppTheme.NoActionBar untouched so prompt/alert dialogs stay clean)
           styles_path = os.path.join(res_main, "values", "styles.xml")
           if os.path.isfile(styles_path):
               with open(styles_path, "r", encoding="utf-8") as f:
                   s = f.read()
 
-              def set_win_bg(xml, style_name):
-                  pat = r'(<style\s+name="' + re.escape(style_name) + r'"[^>]*>)(.*?)(</style>)'
-                  def repl(mm):
-                      head, body, tail = mm.group(1), mm.group(2), mm.group(3)
-                      item_tag = '<item name="android:windowBackground">@drawable/splash_bg</item>'
-                      if "android:windowBackground" in body:
-                          body = re.sub(r'<item\s+name="android:windowBackground"[^>]*>.*?</item>', item_tag, body, flags=re.S)
-                      else:
-                          body += "\n        " + item_tag
-                      if "android:background" in body:
-                          bg_tag = '<item name="android:background">@drawable/splash_bg</item>'
-                          body = re.sub(r'<item\s+name="android:background"[^>]*>.*?</item>', bg_tag, body, flags=re.S)
-                      return head + body + tail
-                  return re.sub(pat, repl, xml, flags=re.S)
+              pat = r'(<style\s+name="AppTheme\.NoActionBarLaunch"[^>]*>)(.*?)(</style>)'
+              def repl_launch(mm):
+                  head, tail = mm.group(1), mm.group(3)
+                  body = (
+                      '\n        <item name="android:windowBackground">@drawable/splash_bg</item>'
+                      '\n        <item name="android:windowNoTitle">true</item>'
+                      '\n        <item name="android:windowActionBar">false</item>'
+                      '\n        <item name="android:windowFullscreen">false</item>'
+                      '\n        <item name="android:statusBarColor">#06265b</item>'
+                      '\n    '
+                  )
+                  return head + body + tail
 
-              for st in ("AppTheme.NoActionBarLaunch", "AppTheme.NoActionBar", "AppTheme"):
-                  s = set_win_bg(s, st)
+              s_new, count = re.subn(pat, repl_launch, s, flags=re.S)
+              if count == 0:
+                  s_new = s.replace(
+                      '</resources>',
+                      '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.NoActionBar">\n'
+                      '        <item name="android:windowBackground">@drawable/splash_bg</item>\n'
+                      '    </style>\n</resources>'
+                  )
               with open(styles_path, "w", encoding="utf-8") as f:
-                  f.write(s)
-              print("Patched values/styles.xml with @drawable/splash_bg")
+                  f.write(s_new)
+              print(f"Patched ONLY AppTheme.NoActionBarLaunch in values/styles.xml (matches={count})")
 
+          # Android 12+ (API 31+): bypass the circular system splash mask so full-screen splash_bg displays immediately
           v31_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<resources>\n'
               '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.NoActionBar">\n'
+              '        <item name="android:windowIsTranslucent">true</item>\n'
               '        <item name="android:windowBackground">@drawable/splash_bg</item>\n'
-              '        <item name="android:windowSplashScreenBackground">#06265b</item>\n'
-              '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/nar_native_splash</item>\n'
+              '        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>\n'
+              '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent_icon</item>\n'
               '    </style>\n'
               '</resources>\n'
           )
           with open(os.path.join(res_main, "values-v31", "styles.xml"), "w", encoding="utf-8") as f:
               f.write(v31_xml)
-          print("Native instant splash screen applied successfully.")
+          print("Native full-screen splash configured cleanly (dialogs unaffected).")
           PYEOF
 
       - name: Configure Storage Permissions in AndroidManifest
@@ -271,6 +290,11 @@ jobs:
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
+                  try {
+                      int themeId = getResources().getIdentifier("AppTheme_NoActionBar", "style", getPackageName());
+                      if (themeId == 0) themeId = getResources().getIdentifier("AppTheme.NoActionBar", "style", getPackageName());
+                      if (themeId != 0) setTheme(themeId);
+                  } catch (Exception ignored) {}
                   super.onCreate(savedInstanceState);
                   try {
                       int bgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
@@ -280,6 +304,13 @@ jobs:
                       this.bridge.getWebView().setBackgroundColor(android.graphics.Color.TRANSPARENT);
                       this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidFileBridge(), "AndroidFileBridge");
+                      new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                          try {
+                              if (!isFinishing() && !isDestroyed()) {
+                                  getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.parseColor("#041028")));
+                              }
+                          } catch (Exception ignored) {}
+                      }, 2800);
                   }
               }
 
