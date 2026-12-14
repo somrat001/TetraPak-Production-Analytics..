@@ -121,6 +121,93 @@ jobs:
           echo "=== Final mipmap contents ==="
           ls -la "$RES_MAIN"/mipmap-*/ic_launcher* 2>/dev/null || true
 
+      - name: Apply Instant Native Splash Screen
+        shell: bash
+        run: |
+          set -e
+          python3 - <<'PYEOF'
+          import base64, glob, os, re
+
+          res_main = "android/app/src/main/res"
+          for sub in ("drawable", "values", "values-v31"):
+              os.makedirs(os.path.join(res_main, sub), exist_ok=True)
+
+          with open("www/index.html", "r", encoding="utf-8") as f:
+              html = f.read()
+
+          m = re.search(
+              r'id="narLaunchSplash"[^>]*>\s*<img[^>]*src="data:image/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)"',
+              html,
+          )
+          if not m:
+              print("WARNING: #narLaunchSplash base64 image not found in www/index.html")
+              raise SystemExit(0)
+
+          ext = "jpg" if m.group(1) in ("jpeg", "jpg") else m.group(1)
+          for old_f in glob.glob(os.path.join(res_main, "drawable", "nar_native_splash.*")):
+              os.remove(old_f)
+
+          data = base64.b64decode(re.sub(r"\s+", "", m.group(2)))
+          out_img = os.path.join(res_main, "drawable", f"nar_native_splash.{ext}")
+          with open(out_img, "wb") as out:
+              out.write(data)
+          print(f"Extracted native splash image: {out_img} ({len(data):,} bytes)")
+
+          splash_bg_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <item android:drawable="@android:color/black"/>\n'
+              '    <item>\n'
+              '        <bitmap\n'
+              '            android:src="@drawable/nar_native_splash"\n'
+              '            android:gravity="fill" />\n'
+              '    </item>\n'
+              '</layer-list>\n'
+          )
+          with open(os.path.join(res_main, "drawable", "splash_bg.xml"), "w", encoding="utf-8") as f:
+              f.write(splash_bg_xml)
+
+          styles_path = os.path.join(res_main, "values", "styles.xml")
+          if os.path.isfile(styles_path):
+              with open(styles_path, "r", encoding="utf-8") as f:
+                  s = f.read()
+
+              def set_win_bg(xml, style_name):
+                  pat = r'(<style\s+name="' + re.escape(style_name) + r'"[^>]*>)(.*?)(</style>)'
+                  def repl(mm):
+                      head, body, tail = mm.group(1), mm.group(2), mm.group(3)
+                      item_tag = '<item name="android:windowBackground">@drawable/splash_bg</item>'
+                      if "android:windowBackground" in body:
+                          body = re.sub(r'<item\s+name="android:windowBackground"[^>]*>.*?</item>', item_tag, body, flags=re.S)
+                      else:
+                          body += "\n        " + item_tag
+                      if "android:background" in body:
+                          bg_tag = '<item name="android:background">@drawable/splash_bg</item>'
+                          body = re.sub(r'<item\s+name="android:background"[^>]*>.*?</item>', bg_tag, body, flags=re.S)
+                      return head + body + tail
+                  return re.sub(pat, repl, xml, flags=re.S)
+
+              for st in ("AppTheme.NoActionBarLaunch", "AppTheme.NoActionBar", "AppTheme"):
+                  s = set_win_bg(s, st)
+              with open(styles_path, "w", encoding="utf-8") as f:
+                  f.write(s)
+              print("Patched values/styles.xml with @drawable/splash_bg")
+
+          v31_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<resources>\n'
+              '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.NoActionBar">\n'
+              '        <item name="android:windowBackground">@drawable/splash_bg</item>\n'
+              '        <item name="android:windowSplashScreenBackground">#06265b</item>\n'
+              '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/nar_native_splash</item>\n'
+              '    </style>\n'
+              '</resources>\n'
+          )
+          with open(os.path.join(res_main, "values-v31", "styles.xml"), "w", encoding="utf-8") as f:
+              f.write(v31_xml)
+          print("Native instant splash screen applied successfully.")
+          PYEOF
+
       - name: Configure Storage Permissions in AndroidManifest
         shell: bash
         run: |
@@ -185,7 +272,12 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  try {
+                      int bgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
+                      if (bgId != 0) getWindow().setBackgroundDrawableResource(bgId);
+                  } catch (Exception ignored) {}
                   if (this.bridge != null && this.bridge.getWebView() != null) {
+                      this.bridge.getWebView().setBackgroundColor(android.graphics.Color.TRANSPARENT);
                       this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidFileBridge(), "AndroidFileBridge");
                   }
