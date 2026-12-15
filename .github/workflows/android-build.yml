@@ -80,6 +80,26 @@ jobs:
             fi
           fi
           npx cap sync android
+          python3 - <<'PYEOF'
+          import base64, os, re
+          pub_dir = "android/app/src/main/assets/public"
+          idx_path = os.path.join(pub_dir, "index.html")
+          if os.path.isfile(idx_path):
+              with open(idx_path, "r", encoding="utf-8") as f:
+                  html = f.read()
+              mv = re.search(r'<script id="tp-header-video-data" type="text/plain">([A-Za-z0-9+/=\s]+)</script>', html)
+              if mv:
+                  vbytes = base64.b64decode(re.sub(r"\s+", "", mv.group(1)))
+                  with open(os.path.join(pub_dir, "header-bg.mp4"), "wb") as vf:
+                      vf.write(vbytes)
+                  html = html[:mv.start()] + '<script id="tp-header-video-data" type="text/plain"></script>' + html[mv.end():]
+                  print(f"Extracted header-bg.mp4 ({len(vbytes):,} bytes) to assets/public")
+              # Also strip legacy unused deferred header bg if present
+              html = re.sub(r'<style id="tp-deferred-hdr-bg">.*?</style>', '', html, flags=re.S)
+              with open(idx_path, "w", encoding="utf-8") as f:
+                  f.write(html)
+              print(f"Optimized APK index.html size: {os.path.getsize(idx_path):,} bytes")
+          PYEOF
 
       - name: Apply Full-Bleed App Icon
         shell: bash
@@ -210,14 +230,16 @@ jobs:
                   f.write(s_new)
               print(f"Patched ONLY AppTheme.NoActionBarLaunch in values/styles.xml (matches={count})")
 
-          # Android 12+ (API 31+): bypass the circular system splash mask so full-screen splash_bg displays immediately
+          # Android 12+ (API 31+): opaque instant starting window (#06265b + splash_bg) so tapping icon opens in 0ms
           v31_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<resources>\n'
               '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.NoActionBar">\n'
-              '        <item name="android:windowIsTranslucent">true</item>\n'
-              '        <item name="android:windowBackground">@android:color/transparent</item>\n'
-              '        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>\n'
+              '        <item name="android:windowIsTranslucent">false</item>\n'
+              '        <item name="android:windowBackground">@drawable/splash_bg</item>\n'
+              '        <item name="android:statusBarColor">#06265b</item>\n'
+              '        <item name="android:navigationBarColor">#06265b</item>\n'
+              '        <item name="android:windowSplashScreenBackground">#06265b</item>\n'
               '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent_icon</item>\n'
               '    </style>\n'
               '</resources>\n'
@@ -287,6 +309,34 @@ jobs:
           public class MainActivity extends BridgeActivity {
               private static final String APP_FOLDER = "TetraPak Production Analytics";
               private WebView printWebView;
+              private android.widget.ImageView nativeSplashOverlay;
+              private boolean nativeSplashDismissed = false;
+
+              private void dismissNativeSplash() {
+                  if (nativeSplashDismissed) return;
+                  nativeSplashDismissed = true;
+                  runOnUiThread(() -> {
+                      try {
+                          if (nativeSplashOverlay != null && nativeSplashOverlay.getParent() != null) {
+                              final android.view.ViewGroup parent = (android.view.ViewGroup) nativeSplashOverlay.getParent();
+                              nativeSplashOverlay.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+                                  try {
+                                      parent.removeView(nativeSplashOverlay);
+                                      nativeSplashOverlay = null;
+                                      getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.parseColor("#041028")));
+                                  } catch (Exception ignored) {}
+                              }).start();
+                          }
+                      } catch (Exception ignored) {}
+                  });
+              }
+
+              private class AndroidSplashBridge {
+                  @JavascriptInterface
+                  public void hide() {
+                      dismissNativeSplash();
+                  }
+              }
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
@@ -306,29 +356,20 @@ jobs:
                       int imgId = getResources().getIdentifier("nar_native_splash", "drawable", getPackageName());
                       android.view.ViewGroup content = findViewById(android.R.id.content);
                       if (imgId != 0 && content != null) {
-                          final android.widget.ImageView splashOverlay = new android.widget.ImageView(this);
-                          splashOverlay.setImageResource(imgId);
-                          splashOverlay.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
-                          splashOverlay.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
+                          nativeSplashOverlay = new android.widget.ImageView(this);
+                          nativeSplashOverlay.setImageResource(imgId);
+                          nativeSplashOverlay.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+                          nativeSplashOverlay.setLayoutParams(new android.widget.FrameLayout.LayoutParams(
                                   android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                                   android.view.ViewGroup.LayoutParams.MATCH_PARENT));
-                          content.addView(splashOverlay);
-                          new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                              try {
-                                  if (!isFinishing() && !isDestroyed()) {
-                                      splashOverlay.animate().alpha(0f).setDuration(300).withEndAction(() -> {
-                                          try {
-                                              content.removeView(splashOverlay);
-                                              getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.parseColor("#041028")));
-                                          } catch (Exception ignored) {}
-                                      }).start();
-                                  }
-                              } catch (Exception ignored) {}
-                          }, 2200);
+                          content.addView(nativeSplashOverlay);
+                          new Handler(Looper.getMainLooper()).postDelayed(this::dismissNativeSplash, 1100);
                       }
                   } catch (Exception ignored) {}
                   if (this.bridge != null && this.bridge.getWebView() != null) {
                       this.bridge.getWebView().setBackgroundColor(android.graphics.Color.parseColor("#041028"));
+                      this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+                      this.bridge.getWebView().addJavascriptInterface(new AndroidSplashBridge(), "AndroidSplash");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidFileBridge(), "AndroidFileBridge");
                   }
