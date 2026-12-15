@@ -188,16 +188,17 @@ jobs:
           with open(os.path.join(res_main, "drawable", "splash_bg.xml"), "w", encoding="utf-8") as f:
               f.write(splash_bg_xml)
 
-          # 1x1 transparent icon so Android 12+ never crops the full-bleed splash photo into a circle
-          transparent_icon_xml = (
+          # Generate a centered splash icon drawable for Android 12+ system splash so there is NEVER a blank blue screen
+          v31_icon_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
-              '<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n'
-              '    <size android:width="1dp" android:height="1dp"/>\n'
-              '    <solid android:color="@android:color/transparent"/>\n'
-              '</shape>\n'
+              '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <item android:left="56dp" android:right="56dp" android:top="56dp" android:bottom="56dp">\n'
+              '        <bitmap android:src="@drawable/nar_native_splash" android:gravity="center" />\n'
+              '    </item>\n'
+              '</layer-list>\n'
           )
-          with open(os.path.join(res_main, "drawable", "splash_transparent_icon.xml"), "w", encoding="utf-8") as f:
-              f.write(transparent_icon_xml)
+          with open(os.path.join(res_main, "drawable", "splash_v31_icon.xml"), "w", encoding="utf-8") as f:
+              f.write(v31_icon_xml)
 
           # Patch ONLY AppTheme.NoActionBarLaunch in values/styles.xml (leave AppTheme & AppTheme.NoActionBar untouched so prompt/alert dialogs stay clean)
           styles_path = os.path.join(res_main, "values", "styles.xml")
@@ -214,6 +215,7 @@ jobs:
                       '\n        <item name="android:windowActionBar">false</item>'
                       '\n        <item name="android:windowFullscreen">false</item>'
                       '\n        <item name="android:statusBarColor">#06265b</item>'
+                      '\n        <item name="android:navigationBarColor">#06265b</item>'
                       '\n    '
                   )
                   return head + body + tail
@@ -230,7 +232,7 @@ jobs:
                   f.write(s_new)
               print(f"Patched ONLY AppTheme.NoActionBarLaunch in values/styles.xml (matches={count})")
 
-          # Android 12+ (API 31+): opaque instant starting window (#06265b + splash_bg) so tapping icon opens in 0ms
+          # Android 12+ (API 31+): show splash artwork immediately from frame 0 without blank blue screen
           v31_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<resources>\n'
@@ -240,7 +242,7 @@ jobs:
               '        <item name="android:statusBarColor">#06265b</item>\n'
               '        <item name="android:navigationBarColor">#06265b</item>\n'
               '        <item name="android:windowSplashScreenBackground">#06265b</item>\n'
-              '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_transparent_icon</item>\n'
+              '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_v31_icon</item>\n'
               '    </style>\n'
               '</resources>\n'
           )
@@ -341,18 +343,18 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   try {
-                      int themeId = getResources().getIdentifier("AppTheme_NoActionBar", "style", getPackageName());
-                      if (themeId == 0) themeId = getResources().getIdentifier("AppTheme.NoActionBar", "style", getPackageName());
-                      if (themeId != 0) setTheme(themeId);
+                      int bgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
+                      if (bgId != 0) getWindow().setBackgroundDrawableResource(bgId);
                   } catch (Exception ignored) {}
                   super.onCreate(savedInstanceState);
                   try {
                       int barColor = android.graphics.Color.parseColor("#06265b");
-                      getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(barColor));
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                           getWindow().setStatusBarColor(barColor);
                           getWindow().setNavigationBarColor(barColor);
                       }
+                      int bgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
+                      if (bgId != 0) getWindow().setBackgroundDrawableResource(bgId);
                       int imgId = getResources().getIdentifier("nar_native_splash", "drawable", getPackageName());
                       android.view.ViewGroup content = findViewById(android.R.id.content);
                       if (imgId != 0 && content != null) {
@@ -367,7 +369,7 @@ jobs:
                       }
                   } catch (Exception ignored) {}
                   if (this.bridge != null && this.bridge.getWebView() != null) {
-                      this.bridge.getWebView().setBackgroundColor(android.graphics.Color.parseColor("#041028"));
+                      this.bridge.getWebView().setBackgroundColor(android.graphics.Color.TRANSPARENT);
                       this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
                       this.bridge.getWebView().addJavascriptInterface(new AndroidSplashBridge(), "AndroidSplash");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
