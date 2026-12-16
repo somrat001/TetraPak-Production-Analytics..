@@ -320,13 +320,15 @@ jobs:
                       try {
                           if (nativeSplashOverlay != null && nativeSplashOverlay.getParent() != null) {
                               final android.view.ViewGroup parent = (android.view.ViewGroup) nativeSplashOverlay.getParent();
-                              nativeSplashOverlay.animate().alpha(0f).setDuration(200).withEndAction(() -> {
+                              nativeSplashOverlay.animate().alpha(0f).setDuration(180).withEndAction(() -> {
                                   try {
                                       parent.removeView(nativeSplashOverlay);
                                       nativeSplashOverlay = null;
                                       getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.parseColor("#041028")));
                                   } catch (Exception ignored) {}
                               }).start();
+                          } else {
+                              getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.parseColor("#041028")));
                           }
                       } catch (Exception ignored) {}
                   });
@@ -364,7 +366,7 @@ jobs:
                                   android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                                   android.view.ViewGroup.LayoutParams.MATCH_PARENT));
                           content.addView(nativeSplashOverlay);
-                          new Handler(Looper.getMainLooper()).postDelayed(this::dismissNativeSplash, 1100);
+                          new Handler(Looper.getMainLooper()).postDelayed(this::dismissNativeSplash, 3800);
                       }
                   } catch (Exception ignored) {}
                   if (this.bridge != null && this.bridge.getWebView() != null) {
@@ -628,12 +630,45 @@ jobs:
           EOF
           echo "Print and Offline File bridges added successfully."
 
+      - name: Configure Maven Central Mirror (Avoid 429 Rate Limit)
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                      google()
+                      mavenCentral()
+                  }
+              }
+              repositories {
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                  google()
+                  mavenCentral()
+              }
+          }
+          EOF
+
       - name: Build Debug APK
         shell: bash
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew assembleDebug
+          SUCCESS=0
+          for i in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon; then
+              SUCCESS=1
+              break
+            fi
+            echo "Gradle attempt $i failed, retrying in 15s..."
+            sleep 15
+          done
+          if [ "$SUCCESS" -ne 1 ]; then
+            echo "Gradle build failed after 3 attempts."
+            exit 1
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
