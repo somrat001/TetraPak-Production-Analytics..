@@ -46,8 +46,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p www
-          if [ -f index.html ] && [ ! -f www/index.html ]; then
-            cp index.html www/index.html
+          if [ -f index.html ]; then
+            cp -f index.html www/index.html
           fi
           if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
             cat <<'EOF' > capacitor.config.json
