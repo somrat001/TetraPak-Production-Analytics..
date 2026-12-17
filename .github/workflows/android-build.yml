@@ -334,13 +334,34 @@ jobs:
                   });
               }
 
+              private static String tpSessionDraftJson = "";
+
+              private class AndroidSessionBridge {
+                  @JavascriptInterface
+                  public String getTPDraft() {
+                      return tpSessionDraftJson == null ? "" : tpSessionDraftJson;
+                  }
+
+                  @JavascriptInterface
+                  public void setTPDraft(String json) {
+                      tpSessionDraftJson = (json == null) ? "" : json;
+                  }
+
+                  @JavascriptInterface
+                  public void clearTPDraft() {
+                      tpSessionDraftJson = "";
+                  }
+              }
+
               private class AndroidBackBridge {
                   @JavascriptInterface
                   public void exitApp() {
                       runOnUiThread(() -> {
                           try {
-                              finish();
-                          } catch (Exception ignored) {}
+                              moveTaskToBack(true);
+                          } catch (Exception e) {
+                              try { finish(); } catch (Exception ignored) {}
+                          }
                       });
                   }
               }
@@ -387,6 +408,7 @@ jobs:
                       this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidFileBridge(), "AndroidFileBridge");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidBackBridge(), "AndroidBack");
+                      this.bridge.getWebView().addJavascriptInterface(new AndroidSessionBridge(), "AndroidSession");
                   }
                   getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
                       @Override
