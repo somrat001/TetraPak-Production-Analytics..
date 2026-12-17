@@ -334,6 +334,17 @@ jobs:
                   });
               }
 
+              private class AndroidBackBridge {
+                  @JavascriptInterface
+                  public void exitApp() {
+                      runOnUiThread(() -> {
+                          try {
+                              finish();
+                          } catch (Exception ignored) {}
+                      });
+                  }
+              }
+
               private class AndroidSplashBridge {
                   @JavascriptInterface
                   public void hide() {
@@ -375,7 +386,29 @@ jobs:
                       this.bridge.getWebView().addJavascriptInterface(new AndroidSplashBridge(), "AndroidSplash");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidPrintBridge(), "AndroidPrint");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidFileBridge(), "AndroidFileBridge");
+                      this.bridge.getWebView().addJavascriptInterface(new AndroidBackBridge(), "AndroidBack");
                   }
+                  getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                          if (bridge != null && bridge.getWebView() != null) {
+                              bridge.getWebView().evaluateJavascript(
+                                  "(function(){ if(typeof window.narHandleHardwareBack==='function'){ window.narHandleHardwareBack(); return '1'; } return '0'; })()",
+                                  value -> {
+                                      if (value == null || value.contains("0") || "null".equals(value)) {
+                                          setEnabled(false);
+                                          getOnBackPressedDispatcher().onBackPressed();
+                                          setEnabled(true);
+                                      }
+                                  }
+                              );
+                          } else {
+                              setEnabled(false);
+                              getOnBackPressedDispatcher().onBackPressed();
+                              setEnabled(true);
+                          }
+                      }
+                  });
               }
 
               private String sanitizeFilename(String raw) {
