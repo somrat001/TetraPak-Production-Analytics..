@@ -105,20 +105,16 @@ export async function signUpUser(email, password) {
 
 export async function loginWithGoogle() {
   if (!isOnline()) throw new Error("Google Sign-In করতে ইন্টারনেট সংযোগ প্রয়োজন।");
-
-  // WebView/Capacitor-এ popup অনেক সময় localhost issue করে; আগে popup চেষ্টা করে fallback-এ redirect
+  if (isCapacitorNative()) {
+    throw new Error("APK WebView-তে Google redirect localhost-এ আটকায়। Email/Password দিয়ে Login বা Sign up করুন।");
+  }
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     persistAuthSession(cred.user);
     return cred.user;
   } catch (err) {
     const code = (err && err.code) || "";
-    if (
-      isCapacitorNative() ||
-      code === "auth/popup-blocked" ||
-      code === "auth/operation-not-supported-in-this-environment" ||
-      code === "auth/cancelled-popup-request"
-    ) {
+    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
       await signInWithRedirect(auth, googleProvider);
       return null;
     }
@@ -132,9 +128,7 @@ export async function resetPassword(email) {
 }
 
 export async function logoutUser() {
-  if (isOnline()) {
-    await signOut(auth);
-  }
+  if (isOnline()) await signOut(auth);
   localStorage.removeItem("narSignedInUser_v2");
   document.documentElement.classList.remove("nar-authed");
   document.body.classList.remove("admin-session");
@@ -165,18 +159,14 @@ export async function redeemCoupon(code) {
     localEntitlements.push(cleanCode);
     localStorage.setItem("nar_coupons_redeemed", JSON.stringify(localEntitlements));
   }
-
   return { code: cleanCode, reward: data.reward || "unlocked" };
 }
 
 export async function fetchRemoteMeta() {
   const cacheKey = "nar_remote_meta_cache";
-  if (!isOnline()) {
-    return JSON.parse(localStorage.getItem(cacheKey) || "null");
-  }
+  if (!isOnline()) return JSON.parse(localStorage.getItem(cacheKey) || "null");
   const snap = await getDoc(doc(db, "app_meta", "config"));
   if (!snap.exists()) return JSON.parse(localStorage.getItem(cacheKey) || "null");
-
   const payload = snap.data();
   localStorage.setItem(cacheKey, JSON.stringify(payload));
   return payload;
@@ -196,11 +186,7 @@ export async function adminSaveCoupon(code, reward = "pro_access") {
 
 export function watchAuth(callback) {
   return onAuthStateChanged(auth, (user) => {
-    callback({
-      user,
-      isAdmin: isAdminUser(user),
-      online: isOnline()
-    });
+    callback({ user, isAdmin: isAdminUser(user), online: isOnline() });
   });
 }
 
@@ -237,9 +223,7 @@ function getAuthInputs() {
   const passInput =
     root.querySelector('input[type="password"]') ||
     root.querySelector('input[name*="pass" i], input[id*="pass" i], input[placeholder*="password" i], input[placeholder*="পাসওয়ার্ড"]');
-  const msgEl =
-    root.querySelector(".welcome-message, .auth-message, [data-auth-message]") ||
-    document.querySelector("#authMessage");
+  const msgEl = root.querySelector(".welcome-message, .auth-message, [data-auth-message]") || document.querySelector("#authMessage");
   return { emailInput, passInput, msgEl };
 }
 
@@ -259,8 +243,7 @@ function isSignupModeActive() {
 }
 
 function hideLocalGoogleSheetIfOpen() {
-  const sheets = document.querySelectorAll(".welcome-google-sheet, #welcomeGoogleSheet, [data-google-sheet]");
-  sheets.forEach((sheet) => {
+  document.querySelectorAll(".welcome-google-sheet, #welcomeGoogleSheet, [data-google-sheet]").forEach((sheet) => {
     sheet.setAttribute("hidden", "");
     sheet.style.display = "none";
   });
@@ -270,7 +253,6 @@ function bindAuthButtons() {
   const root = document.getElementById("welcomeGate");
   if (!root) return;
 
-  // 1. Email Login / Sign Up submit button
   const submitBtn = root.querySelector(".welcome-submit");
   if (submitBtn && submitBtn.dataset.narAuthBound !== "1") {
     submitBtn.dataset.narAuthBound = "1";
@@ -294,76 +276,58 @@ function bindAuthButtons() {
           setAuthMessage(msgEl, "Login সফল হয়েছে।", "is-success");
         }
       } catch (err) {
-        setAuthMessage(
-          msgEl,
-          (signup ? "Sign up" : "Login") + " ব্যর্থ: " + (err.message || err.code || "Error"),
-          "is-error"
-        );
+        setAuthMessage(msgEl, (signup ? "Sign up" : "Login") + " ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
       }
     }, true);
   }
 
-  // 2. Any dedicated Sign Up / Register button
-  const signupButtons = Array.from(root.querySelectorAll("button, [role='button']")).filter((el) => {
-    if (el.classList.contains("welcome-auth-tab")) return false;
-    const txt = (el.textContent || "").toLowerCase();
-    const idCls = ((el.id || "") + " " + (el.className || "")).toLowerCase();
-    return txt.includes("sign up") || txt.includes("সাইন আপ") || idCls.includes("signup") || idCls.includes("register");
-  });
+  Array.from(root.querySelectorAll("button, [role='button']")).forEach((btn) => {
+    if (btn.classList.contains("welcome-auth-tab")) return;
+    const txt = (btn.textContent || "").toLowerCase();
+    const idCls = ((btn.id || "") + " " + (btn.className || "")).toLowerCase();
 
-  signupButtons.forEach((btn) => {
-    if (btn.dataset.narSignupBound === "1") return;
-    btn.dataset.narSignupBound = "1";
-    btn.addEventListener("click", async (e) => {
-      const { emailInput, passInput, msgEl } = getAuthInputs();
-      const email = emailInput ? emailInput.value.trim() : "";
-      const pass = passInput ? passInput.value : "";
-      if (!email || !pass) {
-        setAuthMessage(msgEl, "আগে Email এবং Password লিখুন।", "is-error");
-        return;
-      }
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      setAuthMessage(msgEl, "Sign up হচ্ছে...");
-      try {
-        await signUpUser(email, pass);
-        setAuthMessage(msgEl, "Sign up সফল হয়েছে।", "is-success");
-      } catch (err) {
-        setAuthMessage(msgEl, "Sign up ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
-      }
-    }, true);
-  });
+    if ((txt.includes("sign up") || txt.includes("সাইন আপ") || idCls.includes("signup") || idCls.includes("register")) && btn.dataset.narSignupBound !== "1") {
+      btn.dataset.narSignupBound = "1";
+      btn.addEventListener("click", async (e) => {
+        const { emailInput, passInput, msgEl } = getAuthInputs();
+        const email = emailInput ? emailInput.value.trim() : "";
+        const pass = passInput ? passInput.value : "";
+        if (!email || !pass) {
+          setAuthMessage(msgEl, "আগে Email এবং Password লিখুন।", "is-error");
+          return;
+        }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setAuthMessage(msgEl, "Sign up হচ্ছে...");
+        try {
+          await signUpUser(email, pass);
+          setAuthMessage(msgEl, "Sign up সফল হয়েছে।", "is-success");
+        } catch (err) {
+          setAuthMessage(msgEl, "Sign up ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
+        }
+      }, true);
+    }
 
-  // 3. Google Sign-In / Sign-Up buttons (force real Google account screen, never local sheet)
-  const googleButtons = Array.from(root.querySelectorAll("button, [role='button']")).filter((el) => {
-    const txt = (el.textContent || "").toLowerCase();
-    const idCls = ((el.id || "") + " " + (el.className || "")).toLowerCase();
-    return txt.includes("google") || idCls.includes("google");
-  });
-
-  googleButtons.forEach((btn) => {
-    if (btn.dataset.narGoogleBound === "1") return;
-    btn.dataset.narGoogleBound = "1";
-    btn.addEventListener("click", async (e) => {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      hideLocalGoogleSheetIfOpen();
-      const { msgEl } = getAuthInputs();
-      setAuthMessage(msgEl, "Google অ্যাকাউন্ট স্ক্রিন খুলছে...");
-      try {
-        await loginWithGoogle();
+    if ((txt.includes("google") || idCls.includes("google")) && btn.dataset.narGoogleBound !== "1") {
+      btn.dataset.narGoogleBound = "1";
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         hideLocalGoogleSheetIfOpen();
-      } catch (err) {
-        setAuthMessage(msgEl, "Google Sign-In ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
-      }
-    }, true);
+        const { msgEl } = getAuthInputs();
+        setAuthMessage(msgEl, "Google Sign-In চেক হচ্ছে...");
+        try {
+          await loginWithGoogle();
+          hideLocalGoogleSheetIfOpen();
+        } catch (err) {
+          setAuthMessage(msgEl, err.message || err.code || "Google Sign-In Error", "is-error");
+        }
+      }, true);
+    }
   });
 }
 
-// Local fake Google sheet খুললে সাথে সাথে বন্ধ করে আসল Google login চালায়
-const sheetObserver = new MutationObserver(() => {
-  hideLocalGoogleSheetIfOpen();
-});
+const sheetObserver = new MutationObserver(() => hideLocalGoogleSheetIfOpen());
 sheetObserver.observe(document.documentElement, { childList: true, subtree: true });
 
 getRedirectResult(auth)
