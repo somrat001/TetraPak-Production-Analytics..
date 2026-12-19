@@ -105,15 +105,15 @@ export async function signUpUser(email, password) {
 
 export async function loginWithGoogle() {
   if (!isOnline()) throw new Error("Google Sign-In করতে ইন্টারনেট সংযোগ প্রয়োজন।");
-  if (isCapacitorNative()) {
-    throw new Error("APK WebView-তে Google redirect localhost-এ আটকায়। Email/Password দিয়ে Login বা Sign up করুন।");
-  }
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     persistAuthSession(cred.user);
     return cred.user;
   } catch (err) {
     const code = (err && err.code) || "";
+    if (isCapacitorNative()) {
+      throw new Error("APK WebView-তে Google Sign-In সরাসরি কাজ করে না (কোড: " + (code || "webview") + ")।");
+    }
     if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
       await signInWithRedirect(auth, googleProvider);
       return null;
@@ -249,9 +249,21 @@ function hideLocalGoogleSheetIfOpen() {
   });
 }
 
+function scrubOldNoFirebaseText() {
+  const root = document.getElementById("welcomeGate");
+  if (!root) return;
+  root.querySelectorAll(".welcome-message, .auth-message, [data-auth-message]").forEach((el) => {
+    if (/firebase যুক্ত করা নেই|firebase add nai|ফায়ারব্যাস এড নাই/i.test(el.textContent || "")) {
+      el.textContent = "";
+      el.className = "welcome-message";
+    }
+  });
+}
+
 function bindAuthButtons() {
   const root = document.getElementById("welcomeGate");
   if (!root) return;
+  scrubOldNoFirebaseText();
 
   const submitBtn = root.querySelector(".welcome-submit");
   if (submitBtn && submitBtn.dataset.narAuthBound !== "1") {
@@ -281,12 +293,12 @@ function bindAuthButtons() {
     }, true);
   }
 
-  Array.from(root.querySelectorAll("button, [role='button']")).forEach((btn) => {
+  Array.from(root.querySelectorAll("button, [role='button'], a")).forEach((btn) => {
     if (btn.classList.contains("welcome-auth-tab")) return;
     const txt = (btn.textContent || "").toLowerCase();
     const idCls = ((btn.id || "") + " " + (btn.className || "")).toLowerCase();
 
-    if ((txt.includes("sign up") || txt.includes("সাইন আপ") || idCls.includes("signup") || idCls.includes("register")) && btn.dataset.narSignupBound !== "1") {
+    if ((txt.includes("sign up") || txt.includes("সাইন আপ") || txt.includes("signup") || idCls.includes("signup") || idCls.includes("register")) && btn.dataset.narSignupBound !== "1") {
       btn.dataset.narSignupBound = "1";
       btn.addEventListener("click", async (e) => {
         const { emailInput, passInput, msgEl } = getAuthInputs();
@@ -327,7 +339,10 @@ function bindAuthButtons() {
   });
 }
 
-const sheetObserver = new MutationObserver(() => hideLocalGoogleSheetIfOpen());
+const sheetObserver = new MutationObserver(() => {
+  hideLocalGoogleSheetIfOpen();
+  scrubOldNoFirebaseText();
+});
 sheetObserver.observe(document.documentElement, { childList: true, subtree: true });
 
 getRedirectResult(auth)
