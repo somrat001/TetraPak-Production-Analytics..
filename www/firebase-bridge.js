@@ -126,3 +126,26 @@ export function watchAuth(callback) {
     });
   });
 }
+
+const bridgeApi = {
+  ready: true,
+  app,
+  ADMIN_EMAIL,
+  auth,
+  db,
+  isOnline,
+  isAdminUser,
+  loginUser,
+  signUpUser,
+  logoutUser,
+  redeemCoupon,
+  fetchRemoteMeta,
+  adminSaveCoupon,
+  watchAuth
+};
+
+if (typeof window !== "undefined") {
+  window.NARFirebaseBridge = bridgeApi;
+  window.firebaseBridgeReady = true;
+  window.dispatchEvent(new CustomEvent("nar-firebase-ready", { detail: bridgeApi }));
+}
