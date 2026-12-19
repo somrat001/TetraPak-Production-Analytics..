@@ -149,3 +149,61 @@ if (typeof window !== "undefined") {
   window.firebaseBridgeReady = true;
   window.dispatchEvent(new CustomEvent("nar-firebase-ready", { detail: bridgeApi }));
 }
+
+// Auto-hook login form to bypass the old "Firebase যুক্ত করা নেই" check
+function hookNarLoginForm() {
+  const submitBtn = document.querySelector("#welcomeGate .welcome-submit");
+  if (!submitBtn || submitBtn.dataset.narFirebaseHooked === "1") return;
+  submitBtn.dataset.narFirebaseHooked = "1";
+
+  submitBtn.addEventListener("click", async (e) => {
+    const emailInput = document.querySelector('#welcomeGate input[type="email"]');
+    const passInput = document.querySelector('#welcomeGate input[type="password"]');
+    const msgEl = document.querySelector("#welcomeGate .welcome-message");
+
+    if (!emailInput || !passInput) return;
+    const email = emailInput.value.trim();
+    const pass = passInput.value;
+    if (!email || !pass) return;
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    if (msgEl) {
+      msgEl.className = "welcome-message";
+      msgEl.textContent = "Login হচ্ছে...";
+    }
+
+    try {
+      const user = await loginUser(email, pass);
+      const userObj = {
+        email: user.email,
+        uid: user.uid,
+        status: "Active",
+        isAdmin: isAdminUser(user)
+      };
+      localStorage.setItem("narSignedInUser_v2", JSON.stringify(userObj));
+      document.documentElement.classList.add("nar-authed");
+      if (userObj.isAdmin) document.body.classList.add("admin-session");
+
+      const gate = document.getElementById("welcomeGate");
+      if (gate) { gate.style.display = "none"; gate.setAttribute("hidden", ""); }
+      const appEl = document.querySelector("main.app");
+      if (appEl) { appEl.style.display = "block"; appEl.style.visibility = "visible"; appEl.style.opacity = "1"; }
+      const navEl = document.querySelector("nav.tp-bottom-nav");
+      if (navEl) { navEl.style.display = ""; navEl.style.visibility = "visible"; navEl.style.opacity = "1"; }
+    } catch (err) {
+      if (msgEl) {
+        msgEl.className = "welcome-message is-error";
+        msgEl.textContent = "Login ব্যর্থ: " + (err.message || err.code || "Error");
+      }
+    }
+  }, true);
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", hookNarLoginForm);
+} else {
+  hookNarLoginForm();
+}
+setTimeout(hookNarLoginForm, 1000);
