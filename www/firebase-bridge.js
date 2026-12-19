@@ -4,6 +4,11 @@ import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  sendPasswordResetEmail,
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
@@ -29,6 +34,8 @@ export const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: "select_account" });
 
 export function isOnline() {
   return typeof navigator !== "undefined" ? navigator.onLine : true;
@@ -38,28 +45,92 @@ export function isAdminUser(user) {
   return Boolean(user && user.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 }
 
-// Normal User Login / SignUp (Online required)
+function isCapacitorApp() {
+  return Boolean(typeof window !== "undefined" && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+}
+
+function persistAuthSession(user) {
+  if (!user) return null;
+  const userObj = {
+    email: user.email || "",
+    uid: user.uid,
+    displayName: user.displayName || "",
+    status: "Active",
+    isAdmin: isAdminUser(user)
+  };
+  localStorage.setItem("narSignedInUser_v2", JSON.stringify(userObj));
+  localStorage.setItem("nar_last_user_email", user.email || "");
+  document.documentElement.classList.add("nar-authed");
+  if (userObj.isAdmin) document.body.classList.add("admin-session");
+  else document.body.classList.remove("admin-session");
+
+  const gate = document.getElementById("welcomeGate");
+  if (gate) {
+    gate.style.display = "none";
+    gate.setAttribute("hidden", "");
+  }
+  const appEl = document.querySelector("main.app");
+  if (appEl) {
+    appEl.style.display = "block";
+    appEl.style.visibility = "visible";
+    appEl.style.opacity = "1";
+  }
+  const navEl = document.querySelector("nav.tp-bottom-nav");
+  if (navEl) {
+    navEl.style.display = "";
+    navEl.style.visibility = "visible";
+    navEl.style.opacity = "1";
+  }
+  return userObj;
+}
+
 export async function loginUser(email, password) {
   if (!isOnline()) throw new Error("Login করতে ইন্টারনেট সংযোগ প্রয়োজন।");
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-  localStorage.setItem("nar_last_user_email", cred.user.email || "");
+  persistAuthSession(cred.user);
   return cred.user;
 }
 
 export async function signUpUser(email, password) {
   if (!isOnline()) throw new Error("Sign up করতে ইন্টারনেট সংযোগ প্রয়োজন।");
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  localStorage.setItem("nar_last_user_email", cred.user.email || "");
+  persistAuthSession(cred.user);
   return cred.user;
+}
+
+export async function loginWithGoogle() {
+  if (!isOnline()) throw new Error("Google Sign-In করতে ইন্টারনেট সংযোগ প্রয়োজন।");
+  if (isCapacitorApp()) {
+    await signInWithRedirect(auth, googleProvider);
+    return null;
+  }
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    persistAuthSession(cred.user);
+    return cred.user;
+  } catch (err) {
+    if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function resetPassword(email) {
+  if (!isOnline()) throw new Error("Password reset করতে ইন্টারনেট সংযোগ প্রয়োজন।");
+  await sendPasswordResetEmail(auth, email.trim());
 }
 
 export async function logoutUser() {
   if (isOnline()) {
     await signOut(auth);
   }
+  localStorage.removeItem("narSignedInUser_v2");
+  document.documentElement.classList.remove("nar-authed");
+  document.body.classList.remove("admin-session");
 }
 
-// Coupon Redeem (Online required, single-use check via Firestore)
 export async function redeemCoupon(code) {
   if (!isOnline()) throw new Error("Coupon redeem করতে ইন্টারনেট চালু রাখুন।");
   const user = auth.currentUser;
@@ -80,7 +151,6 @@ export async function redeemCoupon(code) {
     redeemedAt: serverTimestamp()
   });
 
-  // Offline/local entitlement cache so calculations keep working offline
   const localEntitlements = JSON.parse(localStorage.getItem("nar_coupons_redeemed") || "[]");
   if (!localEntitlements.includes(cleanCode)) {
     localEntitlements.push(cleanCode);
@@ -90,7 +160,6 @@ export async function redeemCoupon(code) {
   return { code: cleanCode, reward: data.reward || "unlocked" };
 }
 
-// Notice & App Update fetch (Cached for offline reading)
 export async function fetchRemoteMeta() {
   const cacheKey = "nar_remote_meta_cache";
   if (!isOnline()) {
@@ -104,7 +173,6 @@ export async function fetchRemoteMeta() {
   return payload;
 }
 
-// Admin-only helper to publish Notice / Update / Coupon
 export async function adminSaveCoupon(code, reward = "pro_access") {
   const user = auth.currentUser;
   if (!isAdminUser(user)) throw new Error("শুধুমাত্র Admin এই কাজ করতে পারবে।");
@@ -137,6 +205,8 @@ const bridgeApi = {
   isAdminUser,
   loginUser,
   signUpUser,
+  loginWithGoogle,
+  resetPassword,
   logoutUser,
   redeemCoupon,
   fetchRemoteMeta,
@@ -150,60 +220,141 @@ if (typeof window !== "undefined") {
   window.dispatchEvent(new CustomEvent("nar-firebase-ready", { detail: bridgeApi }));
 }
 
-// Auto-hook login form to bypass the old "Firebase যুক্ত করা নেই" check
-function hookNarLoginForm() {
-  const submitBtn = document.querySelector("#welcomeGate .welcome-submit");
-  if (!submitBtn || submitBtn.dataset.narFirebaseHooked === "1") return;
-  submitBtn.dataset.narFirebaseHooked = "1";
-
-  submitBtn.addEventListener("click", async (e) => {
-    const emailInput = document.querySelector('#welcomeGate input[type="email"]');
-    const passInput = document.querySelector('#welcomeGate input[type="password"]');
-    const msgEl = document.querySelector("#welcomeGate .welcome-message");
-
-    if (!emailInput || !passInput) return;
-    const email = emailInput.value.trim();
-    const pass = passInput.value;
-    if (!email || !pass) return;
-
-    e.preventDefault();
-    e.stopImmediatePropagation();
-
-    if (msgEl) {
-      msgEl.className = "welcome-message";
-      msgEl.textContent = "Login হচ্ছে...";
-    }
-
-    try {
-      const user = await loginUser(email, pass);
-      const userObj = {
-        email: user.email,
-        uid: user.uid,
-        status: "Active",
-        isAdmin: isAdminUser(user)
-      };
-      localStorage.setItem("narSignedInUser_v2", JSON.stringify(userObj));
-      document.documentElement.classList.add("nar-authed");
-      if (userObj.isAdmin) document.body.classList.add("admin-session");
-
-      const gate = document.getElementById("welcomeGate");
-      if (gate) { gate.style.display = "none"; gate.setAttribute("hidden", ""); }
-      const appEl = document.querySelector("main.app");
-      if (appEl) { appEl.style.display = "block"; appEl.style.visibility = "visible"; appEl.style.opacity = "1"; }
-      const navEl = document.querySelector("nav.tp-bottom-nav");
-      if (navEl) { navEl.style.display = ""; navEl.style.visibility = "visible"; navEl.style.opacity = "1"; }
-    } catch (err) {
-      if (msgEl) {
-        msgEl.className = "welcome-message is-error";
-        msgEl.textContent = "Login ব্যর্থ: " + (err.message || err.code || "Error");
-      }
-    }
-  }, true);
+function getAuthInputs() {
+  const root = document.getElementById("welcomeGate") || document;
+  const emailInput =
+    root.querySelector('input[type="email"]') ||
+    root.querySelector('input[name*="email" i], input[id*="email" i], input[placeholder*="email" i], input[placeholder*="ইমেইল"]');
+  const passInput =
+    root.querySelector('input[type="password"]') ||
+    root.querySelector('input[name*="pass" i], input[id*="pass" i], input[placeholder*="password" i], input[placeholder*="পাসওয়ার্ড"]');
+  const msgEl =
+    root.querySelector(".welcome-message, .auth-message, [data-auth-message]") ||
+    document.querySelector("#authMessage");
+  return { emailInput, passInput, msgEl };
 }
+
+function setAuthMessage(msgEl, text, type = "") {
+  if (!msgEl) return;
+  msgEl.className = "welcome-message" + (type ? " " + type : "");
+  msgEl.textContent = text;
+}
+
+function isSignupModeActive() {
+  const activeTab = document.querySelector("#welcomeGate .welcome-auth-tab.active, #welcomeGate [data-auth-mode].active");
+  const modeAttr = activeTab && (activeTab.dataset.authMode || activeTab.dataset.mode || activeTab.textContent || "");
+  if (/sign\s*up|register|রেজিস্টার|সাইন\s*আপ/i.test(modeAttr)) return true;
+  const submitBtn = document.querySelector("#welcomeGate .welcome-submit");
+  if (submitBtn && /sign\s*up|register|সাইন\s*আপ|অ্যাকাউন্ট তৈরি/i.test(submitBtn.textContent || "")) return true;
+  return false;
+}
+
+function hideLocalGoogleSheetIfOpen() {
+  const sheet = document.querySelector("#welcomeGate .welcome-google-sheet, .welcome-google-sheet");
+  if (sheet) {
+    sheet.setAttribute("hidden", "");
+    sheet.style.display = "none";
+  }
+}
+
+function bindAuthButtons() {
+  const root = document.getElementById("welcomeGate");
+  if (!root) return;
+
+  // 1. Email Login / Sign Up submit button
+  const submitBtn = root.querySelector(".welcome-submit");
+  if (submitBtn && submitBtn.dataset.narAuthBound !== "1") {
+    submitBtn.dataset.narAuthBound = "1";
+    submitBtn.addEventListener("click", async (e) => {
+      const { emailInput, passInput, msgEl } = getAuthInputs();
+      const email = emailInput ? emailInput.value.trim() : "";
+      const pass = passInput ? passInput.value : "";
+      if (!email || !pass) return;
+
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const signup = isSignupModeActive();
+      setAuthMessage(msgEl, signup ? "Sign up হচ্ছে..." : "Login হচ্ছে...");
+      try {
+        if (signup) {
+          await signUpUser(email, pass);
+          setAuthMessage(msgEl, "অ্যাকাউন্ট তৈরি ও Login সফল হয়েছে।", "is-success");
+        } else {
+          await loginUser(email, pass);
+          setAuthMessage(msgEl, "Login সফল হয়েছে।", "is-success");
+        }
+      } catch (err) {
+        setAuthMessage(msgEl, (signup ? "Sign up" : "Login") + " ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
+      }
+    }, true);
+  }
+
+  // 2. Any Sign Up / Register button or tab
+  const signupTriggers = root.querySelectorAll(
+    '[data-action*="signup" i], [data-auth*="signup" i], #signupBtn, #registerBtn, .welcome-signup-btn'
+  );
+  signupTriggers.forEach((btn) => {
+    if (btn.dataset.narSignupBound === "1") return;
+    btn.dataset.narSignupBound = "1";
+    if (btn.tagName === "BUTTON" && !btn.classList.contains("welcome-auth-tab")) {
+      btn.addEventListener("click", async (e) => {
+        const { emailInput, passInput, msgEl } = getAuthInputs();
+        const email = emailInput ? emailInput.value.trim() : "";
+        const pass = passInput ? passInput.value : "";
+        if (!email || !pass) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setAuthMessage(msgEl, "Sign up হচ্ছে...");
+        try {
+          await signUpUser(email, pass);
+          setAuthMessage(msgEl, "Sign up সফল হয়েছে।", "is-success");
+        } catch (err) {
+          setAuthMessage(msgEl, "Sign up ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
+        }
+      }, true);
+    }
+  });
+
+  // 3. Google Sign-In / Sign-Up buttons
+  const googleButtons = Array.from(root.querySelectorAll("button, [role='button']")).filter((el) => {
+    const txt = (el.textContent || "").toLowerCase();
+    const idCls = ((el.id || "") + " " + (el.className || "")).toLowerCase();
+    return txt.includes("google") || idCls.includes("google");
+  });
+
+  googleButtons.forEach((btn) => {
+    if (btn.dataset.narGoogleBound === "1") return;
+    btn.dataset.narGoogleBound = "1";
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const { msgEl } = getAuthInputs();
+      setAuthMessage(msgEl, "Google দিয়ে Login হচ্ছে...");
+      try {
+        await loginWithGoogle();
+        hideLocalGoogleSheetIfOpen();
+      } catch (err) {
+        setAuthMessage(msgEl, "Google Sign-In ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
+      }
+    }, true);
+  });
+}
+
+// Handle Google redirect result on Capacitor/mobile WebView
+getRedirectResult(auth)
+  .then((cred) => {
+    if (cred && cred.user) {
+      persistAuthSession(cred.user);
+      hideLocalGoogleSheetIfOpen();
+    }
+  })
+  .catch(() => {});
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", hookNarLoginForm);
+  document.addEventListener("DOMContentLoaded", bindAuthButtons);
 } else {
-  hookNarLoginForm();
+  bindAuthButtons();
 }
-setTimeout(hookNarLoginForm, 1000);
+setTimeout(bindAuthButtons, 600);
+setTimeout(bindAuthButtons, 1800);
