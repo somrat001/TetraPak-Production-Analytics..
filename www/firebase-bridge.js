@@ -45,8 +45,13 @@ export function isAdminUser(user) {
   return Boolean(user && user.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 }
 
-function isCapacitorApp() {
-  return Boolean(typeof window !== "undefined" && window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+function isCapacitorNative() {
+  return Boolean(
+    typeof window !== "undefined" &&
+      window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === "function" &&
+      window.Capacitor.isNativePlatform()
+  );
 }
 
 function persistAuthSession(user) {
@@ -100,16 +105,20 @@ export async function signUpUser(email, password) {
 
 export async function loginWithGoogle() {
   if (!isOnline()) throw new Error("Google Sign-In করতে ইন্টারনেট সংযোগ প্রয়োজন।");
-  if (isCapacitorApp()) {
-    await signInWithRedirect(auth, googleProvider);
-    return null;
-  }
+
+  // WebView/Capacitor-এ popup অনেক সময় localhost issue করে; আগে popup চেষ্টা করে fallback-এ redirect
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     persistAuthSession(cred.user);
     return cred.user;
   } catch (err) {
-    if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+    const code = (err && err.code) || "";
+    if (
+      isCapacitorNative() ||
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment" ||
+      code === "auth/cancelled-popup-request"
+    ) {
       await signInWithRedirect(auth, googleProvider);
       return null;
     }
@@ -250,11 +259,11 @@ function isSignupModeActive() {
 }
 
 function hideLocalGoogleSheetIfOpen() {
-  const sheet = document.querySelector("#welcomeGate .welcome-google-sheet, .welcome-google-sheet");
-  if (sheet) {
+  const sheets = document.querySelectorAll(".welcome-google-sheet, #welcomeGoogleSheet, [data-google-sheet]");
+  sheets.forEach((sheet) => {
     sheet.setAttribute("hidden", "");
     sheet.style.display = "none";
-  }
+  });
 }
 
 function bindAuthButtons() {
@@ -285,38 +294,47 @@ function bindAuthButtons() {
           setAuthMessage(msgEl, "Login সফল হয়েছে।", "is-success");
         }
       } catch (err) {
-        setAuthMessage(msgEl, (signup ? "Sign up" : "Login") + " ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
+        setAuthMessage(
+          msgEl,
+          (signup ? "Sign up" : "Login") + " ব্যর্থ: " + (err.message || err.code || "Error"),
+          "is-error"
+        );
       }
     }, true);
   }
 
-  // 2. Any Sign Up / Register button or tab
-  const signupTriggers = root.querySelectorAll(
-    '[data-action*="signup" i], [data-auth*="signup" i], #signupBtn, #registerBtn, .welcome-signup-btn'
-  );
-  signupTriggers.forEach((btn) => {
-    if (btn.dataset.narSignupBound === "1") return;
-    btn.dataset.narSignupBound = "1";
-    if (btn.tagName === "BUTTON" && !btn.classList.contains("welcome-auth-tab")) {
-      btn.addEventListener("click", async (e) => {
-        const { emailInput, passInput, msgEl } = getAuthInputs();
-        const email = emailInput ? emailInput.value.trim() : "";
-        const pass = passInput ? passInput.value : "";
-        if (!email || !pass) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setAuthMessage(msgEl, "Sign up হচ্ছে...");
-        try {
-          await signUpUser(email, pass);
-          setAuthMessage(msgEl, "Sign up সফল হয়েছে।", "is-success");
-        } catch (err) {
-          setAuthMessage(msgEl, "Sign up ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
-        }
-      }, true);
-    }
+  // 2. Any dedicated Sign Up / Register button
+  const signupButtons = Array.from(root.querySelectorAll("button, [role='button']")).filter((el) => {
+    if (el.classList.contains("welcome-auth-tab")) return false;
+    const txt = (el.textContent || "").toLowerCase();
+    const idCls = ((el.id || "") + " " + (el.className || "")).toLowerCase();
+    return txt.includes("sign up") || txt.includes("সাইন আপ") || idCls.includes("signup") || idCls.includes("register");
   });
 
-  // 3. Google Sign-In / Sign-Up buttons
+  signupButtons.forEach((btn) => {
+    if (btn.dataset.narSignupBound === "1") return;
+    btn.dataset.narSignupBound = "1";
+    btn.addEventListener("click", async (e) => {
+      const { emailInput, passInput, msgEl } = getAuthInputs();
+      const email = emailInput ? emailInput.value.trim() : "";
+      const pass = passInput ? passInput.value : "";
+      if (!email || !pass) {
+        setAuthMessage(msgEl, "আগে Email এবং Password লিখুন।", "is-error");
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setAuthMessage(msgEl, "Sign up হচ্ছে...");
+      try {
+        await signUpUser(email, pass);
+        setAuthMessage(msgEl, "Sign up সফল হয়েছে।", "is-success");
+      } catch (err) {
+        setAuthMessage(msgEl, "Sign up ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
+      }
+    }, true);
+  });
+
+  // 3. Google Sign-In / Sign-Up buttons (force real Google account screen, never local sheet)
   const googleButtons = Array.from(root.querySelectorAll("button, [role='button']")).filter((el) => {
     const txt = (el.textContent || "").toLowerCase();
     const idCls = ((el.id || "") + " " + (el.className || "")).toLowerCase();
@@ -329,8 +347,9 @@ function bindAuthButtons() {
     btn.addEventListener("click", async (e) => {
       e.preventDefault();
       e.stopImmediatePropagation();
+      hideLocalGoogleSheetIfOpen();
       const { msgEl } = getAuthInputs();
-      setAuthMessage(msgEl, "Google দিয়ে Login হচ্ছে...");
+      setAuthMessage(msgEl, "Google অ্যাকাউন্ট স্ক্রিন খুলছে...");
       try {
         await loginWithGoogle();
         hideLocalGoogleSheetIfOpen();
@@ -341,7 +360,12 @@ function bindAuthButtons() {
   });
 }
 
-// Handle Google redirect result on Capacitor/mobile WebView
+// Local fake Google sheet খুললে সাথে সাথে বন্ধ করে আসল Google login চালায়
+const sheetObserver = new MutationObserver(() => {
+  hideLocalGoogleSheetIfOpen();
+});
+sheetObserver.observe(document.documentElement, { childList: true, subtree: true });
+
 getRedirectResult(auth)
   .then((cred) => {
     if (cred && cred.user) {
@@ -356,5 +380,5 @@ if (document.readyState === "loading") {
 } else {
   bindAuthButtons();
 }
-setTimeout(bindAuthButtons, 600);
-setTimeout(bindAuthButtons, 1800);
+setTimeout(bindAuthButtons, 500);
+setTimeout(bindAuthButtons, 1500);
