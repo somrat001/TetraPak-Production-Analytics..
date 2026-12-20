@@ -6,6 +6,7 @@ import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
   GoogleAuthProvider,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
@@ -59,7 +60,7 @@ function persistAuthSession(user) {
   if (!user) return null;
   const userObj = {
     email: user.email || "",
-    uid: user.uid,
+    uid: user.uid || "",
     displayName: user.displayName || "",
     status: "Active",
     isAdmin: isAdminUser(user)
@@ -111,9 +112,32 @@ export async function signUpUser(email, password) {
 
 export async function loginWithGoogle() {
   if (!isOnline()) throw new Error("Google Sign-In করতে ইন্টারনেট সংযোগ প্রয়োজন।");
+
   if (isCapacitorNative()) {
-    throw new Error("APK-তে Native Google Auth plugin সেটআপ করা নেই। Email/Password দিয়ে Sign Up বা Login করুন।");
+    const nativeAuth = window.Capacitor?.Plugins?.FirebaseAuthentication;
+    if (!nativeAuth || typeof nativeAuth.signInWithGoogle !== "function") {
+      throw new Error("Native Google Auth plugin লোড হয়নি। নতুন APK বিল্ড করুন।");
+    }
+    const result = await nativeAuth.signInWithGoogle();
+    const idToken = result?.credential?.idToken;
+    if (idToken) {
+      const credential = GoogleAuthProvider.credential(idToken);
+      const cred = await signInWithCredential(auth, credential);
+      persistAuthSession(cred.user);
+      return cred.user;
+    }
+    if (result?.user) {
+      const fallbackUser = {
+        uid: result.user.uid || "",
+        email: result.user.email || "",
+        displayName: result.user.displayName || ""
+      };
+      persistAuthSession(fallbackUser);
+      return fallbackUser;
+    }
+    throw new Error("Google অ্যাকাউন্ট পাওয়া যায়নি।");
   }
+
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     persistAuthSession(cred.user);
@@ -134,6 +158,11 @@ export async function resetPassword(email) {
 }
 
 export async function logoutUser() {
+  if (isCapacitorNative()) {
+    try {
+      await window.Capacitor?.Plugins?.FirebaseAuthentication?.signOut();
+    } catch (_) {}
+  }
   if (isOnline()) await signOut(auth);
   localStorage.removeItem("narSignedInUser_v2");
   document.documentElement.classList.remove("nar-authed");
