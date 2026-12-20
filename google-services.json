@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "618454844154",
+    "project_id": "nar-tetrapak-app",
+    "storage_bucket": "nar-tetrapak-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:618454844154:android:aa59e73556e2244104bf43",
+        "android_client_info": {
+          "package_name": "com.thenartechnologies.tetrapakanalytics"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "618454844154-92v57j6dll1orrgcf06suroqtq66qpvl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.thenartechnologies.tetrapakanalytics",
+            "certificate_hash": "9b38390ac0ed9c47decf5d203b9ce0b99300d17a"
+          }
+        },
+        {
+          "client_id": "618454844154-i2mqesf92dsa84rpdco3haktqanciba0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA2trlAvHGJMbSnjyg348cDnzvLDG4m044"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "618454844154-i2mqesf92dsa84rpdco3haktqanciba0.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
