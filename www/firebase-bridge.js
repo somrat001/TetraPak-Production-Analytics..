@@ -18,7 +18,12 @@ import {
   doc,
   getDoc,
   setDoc,
-  updateDoc,
+  deleteDoc,
+  collection,
+  getDocs,
+  query,
+  orderBy,
+  runTransaction,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 
@@ -38,6 +43,8 @@ export const auth = getAuth(app);
 export const db = getFirestore(app);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
+
+const PREMIUM_CACHE_KEY = "nar_premium_status_v1";
 
 export function isOnline() {
   return typeof navigator !== "undefined" ? navigator.onLine : true;
@@ -165,8 +172,73 @@ export async function logoutUser() {
   }
   if (isOnline()) await signOut(auth);
   localStorage.removeItem("narSignedInUser_v2");
+  localStorage.removeItem(PREMIUM_CACHE_KEY);
   document.documentElement.classList.remove("nar-authed");
   document.body.classList.remove("admin-session");
+}
+
+// ===== SINGLE-USE PREMIUM COUPON SYSTEM =====
+
+export async function adminSaveCoupon(code, days = 30, unlimited = false) {
+  if (!isOnline()) throw new Error("কুপন তৈরি করতে ইন্টারনেট চালু রাখুন।");
+  const user = auth.currentUser;
+  if (!isAdminUser(user)) throw new Error("শুধুমাত্র Admin কুপন তৈরি করতে পারবে।");
+
+  const cleanCode = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
+  if (cleanCode.length < 4) throw new Error("কুপন কোড কমপক্ষে ৪ অক্ষরের হতে হবে।");
+
+  // Support both (code, days, unlimited) and (code, { days, unlimited })
+  let isUnlimited = Boolean(unlimited);
+  let validDays = 30;
+  if (typeof days === "object" && days !== null) {
+    isUnlimited = Boolean(days.unlimited);
+    validDays = isUnlimited ? 0 : Math.max(1, parseInt(days.days, 10) || 30);
+  } else if (String(days).toLowerCase() === "unlimited") {
+    isUnlimited = true;
+    validDays = 0;
+  } else {
+    validDays = isUnlimited ? 0 : Math.max(1, parseInt(days, 10) || 30);
+  }
+
+  const ref = doc(db, "coupons", cleanCode);
+  const existing = await getDoc(ref);
+  if (existing.exists()) throw new Error("এই কুপন কোডটি আগে থেকেই তৈরি করা আছে!");
+
+  const payload = {
+    code: cleanCode,
+    days: validDays,
+    unlimited: isUnlimited,
+    reward: isUnlimited ? "premium_unlimited" : `premium_${validDays}d`,
+    used: false,
+    usedBy: null,
+    usedByEmail: null,
+    usedAt: null,
+    createdBy: user.email,
+    createdAt: serverTimestamp()
+  };
+
+  await setDoc(ref, payload);
+  return payload;
+}
+
+export async function adminListCoupons() {
+  if (!isOnline()) throw new Error("কুপন লিস্ট দেখতে ইন্টারনেট চালু রাখুন।");
+  const user = auth.currentUser;
+  if (!isAdminUser(user)) throw new Error("শুধুমাত্র Admin কুপন লিস্ট দেখতে পারবে।");
+
+  const q = query(collection(db, "coupons"), orderBy("createdAt", "desc"));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+export async function adminDeleteCoupon(code) {
+  if (!isOnline()) throw new Error("কুপন ডিলিট করতে ইন্টারনেট চালু রাখুন।");
+  const user = auth.currentUser;
+  if (!isAdminUser(user)) throw new Error("শুধুমাত্র Admin কুপন ডিলিট করতে পারবে।");
+
+  const cleanCode = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
+  await deleteDoc(doc(db, "coupons", cleanCode));
+  return true;
 }
 
 export async function redeemCoupon(code) {
@@ -174,27 +246,125 @@ export async function redeemCoupon(code) {
   const user = auth.currentUser;
   if (!user) throw new Error("আগে Login করুন।");
 
-  const cleanCode = code.trim().toUpperCase();
+  const cleanCode = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
+  if (!cleanCode) throw new Error("সঠিক কুপন কোড লিখুন।");
+
   const couponRef = doc(db, "coupons", cleanCode);
-  const snap = await getDoc(couponRef);
+  const userRef = doc(db, "users", user.uid);
 
-  if (!snap.exists()) throw new Error("এই Coupon কোডটি সঠিক নয়।");
-  const data = snap.data();
-  if (data.used === true) throw new Error("এই Coupon কোডটি আগেই ব্যবহার করা হয়েছে।");
+  const result = await runTransaction(db, async (tx) => {
+    const cSnap = await tx.get(couponRef);
+    if (!cSnap.exists()) throw new Error("এই Coupon কোডটি সঠিক নয়।");
 
-  await updateDoc(couponRef, {
-    used: true,
-    redeemedByUid: user.uid,
-    redeemedByEmail: user.email,
-    redeemedAt: serverTimestamp()
+    const cData = cSnap.data();
+    if (cData.used === true) throw new Error("এই Coupon কোডটি আগেই ব্যবহার করা হয়েছে।");
+
+    const uSnap = await tx.get(userRef);
+    const uData = uSnap.exists() ? uSnap.data() : {};
+
+    const now = Date.now();
+    const isUnlimited = Boolean(uData.premiumUnlimited || cData.unlimited);
+    const addDays = Math.max(0, parseInt(cData.days, 10) || 0);
+    let premiumUntil = null;
+
+    if (!isUnlimited) {
+      const baseTime = uData.premiumUntil && uData.premiumUntil > now ? uData.premiumUntil : now;
+      premiumUntil = baseTime + (addDays > 0 ? addDays : 30) * 24 * 60 * 60 * 1000;
+    }
+
+    tx.update(couponRef, {
+      used: true,
+      usedBy: user.uid,
+      usedByEmail: user.email || "",
+      usedAt: serverTimestamp()
+    });
+
+    tx.set(
+      userRef,
+      {
+        email: user.email || "",
+        isPremium: true,
+        premiumUnlimited: isUnlimited,
+        premiumUntil: premiumUntil,
+        lastCoupon: cleanCode,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+
+    return {
+      ok: true,
+      code: cleanCode,
+      unlimited: isUnlimited,
+      days: isUnlimited ? 0 : addDays > 0 ? addDays : 30,
+      premiumUntil,
+      reward: cData.reward || "pro_access"
+    };
   });
 
+  // Save offline cache
   const localEntitlements = JSON.parse(localStorage.getItem("nar_coupons_redeemed") || "[]");
   if (!localEntitlements.includes(cleanCode)) {
     localEntitlements.push(cleanCode);
     localStorage.setItem("nar_coupons_redeemed", JSON.stringify(localEntitlements));
   }
-  return { code: cleanCode, reward: data.reward || "unlocked" };
+  localStorage.setItem(
+    PREMIUM_CACHE_KEY,
+    JSON.stringify({
+      uid: user.uid,
+      isPremium: true,
+      unlimited: result.unlimited,
+      premiumUntil: result.premiumUntil
+    })
+  );
+
+  return result;
+}
+
+export async function getPremiumStatus() {
+  const user = auth.currentUser;
+  if (user && isAdminUser(user)) {
+    return { isPremium: true, unlimited: true, daysLeft: Infinity, premiumUntil: null };
+  }
+
+  // Offline fallback
+  if (!isOnline() || !user) {
+    try {
+      const cached = JSON.parse(localStorage.getItem(PREMIUM_CACHE_KEY) || "null");
+      if (cached && (!user || cached.uid === user.uid)) {
+        if (cached.unlimited) return { isPremium: true, unlimited: true, daysLeft: Infinity, premiumUntil: null };
+        if (cached.premiumUntil && cached.premiumUntil > Date.now()) {
+          const daysLeft = Math.ceil((cached.premiumUntil - Date.now()) / (24 * 60 * 60 * 1000));
+          return { isPremium: true, unlimited: false, daysLeft, premiumUntil: cached.premiumUntil };
+        }
+      }
+    } catch (_) {}
+    return { isPremium: false, unlimited: false, daysLeft: 0, premiumUntil: null };
+  }
+
+  const uSnap = await getDoc(doc(db, "users", user.uid));
+  if (!uSnap.exists()) {
+    localStorage.removeItem(PREMIUM_CACHE_KEY);
+    return { isPremium: false, unlimited: false, daysLeft: 0, premiumUntil: null };
+  }
+
+  const d = uSnap.data();
+  if (d.premiumUnlimited) {
+    const status = { isPremium: true, unlimited: true, daysLeft: Infinity, premiumUntil: null };
+    localStorage.setItem(PREMIUM_CACHE_KEY, JSON.stringify({ uid: user.uid, ...status }));
+    return status;
+  }
+
+  const now = Date.now();
+  if (d.premiumUntil && d.premiumUntil > now) {
+    const daysLeft = Math.ceil((d.premiumUntil - now) / (24 * 60 * 60 * 1000));
+    const status = { isPremium: true, unlimited: false, daysLeft, premiumUntil: d.premiumUntil };
+    localStorage.setItem(PREMIUM_CACHE_KEY, JSON.stringify({ uid: user.uid, ...status }));
+    return status;
+  }
+
+  localStorage.removeItem(PREMIUM_CACHE_KEY);
+  return { isPremium: false, unlimited: false, daysLeft: 0, premiumUntil: null };
 }
 
 export async function fetchRemoteMeta() {
@@ -205,18 +375,6 @@ export async function fetchRemoteMeta() {
   const payload = snap.data();
   localStorage.setItem(cacheKey, JSON.stringify(payload));
   return payload;
-}
-
-export async function adminSaveCoupon(code, reward = "pro_access") {
-  const user = auth.currentUser;
-  if (!isAdminUser(user)) throw new Error("শুধুমাত্র Admin এই কাজ করতে পারবে।");
-  const cleanCode = code.trim().toUpperCase();
-  await setDoc(doc(db, "coupons", cleanCode), {
-    code: cleanCode,
-    reward,
-    used: false,
-    createdAt: serverTimestamp()
-  });
 }
 
 export function watchAuth(callback) {
@@ -239,13 +397,23 @@ const bridgeApi = {
   resetPassword,
   logoutUser,
   redeemCoupon,
+  getPremiumStatus,
   fetchRemoteMeta,
   adminSaveCoupon,
+  adminListCoupons,
+  adminDeleteCoupon,
   watchAuth
 };
 
 if (typeof window !== "undefined") {
   window.NARFirebaseBridge = bridgeApi;
+  window.NARCoupon = {
+    create: ({ code, days = 30, unlimited = false }) => adminSaveCoupon(code, days, unlimited),
+    listAll: adminListCoupons,
+    remove: adminDeleteCoupon,
+    redeem: redeemCoupon,
+    getStatus: getPremiumStatus
+  };
   window.firebaseBridgeReady = true;
   window.dispatchEvent(new CustomEvent("nar-firebase-ready", { detail: bridgeApi }));
 }
