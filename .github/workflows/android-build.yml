@@ -410,6 +410,22 @@ jobs:
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
+                  Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+                      final String trace = android.util.Log.getStackTraceString(throwable);
+                      runOnUiThread(() -> {
+                          try {
+                              android.widget.ScrollView sv = new android.widget.ScrollView(MainActivity.this);
+                              android.widget.TextView tv = new android.widget.TextView(MainActivity.this);
+                              tv.setText("CRASH ERROR:\n\n" + trace);
+                              tv.setTextColor(android.graphics.Color.WHITE);
+                              tv.setBackgroundColor(android.graphics.Color.parseColor("#8B0000"));
+                              tv.setPadding(32, 90, 32, 32);
+                              tv.setTextIsSelectable(true);
+                              sv.addView(tv);
+                              setContentView(sv);
+                          } catch (Exception ignored) {}
+                      });
+                  });
                   try {
                       int bgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
                       if (bgId != 0) getWindow().setBackgroundDrawableResource(bgId);
