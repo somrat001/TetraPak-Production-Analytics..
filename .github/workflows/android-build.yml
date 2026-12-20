@@ -704,6 +704,16 @@ jobs:
           }
           EOF
 
+      - name: Set APK Version (1.2.0)
+        shell: bash
+        run: |
+          GRADLE="android/app/build.gradle"
+          if [ -f "$GRADLE" ]; then
+            sed -i 's/versionCode [0-9]*/versionCode 12/' "$GRADLE"
+            sed -i 's/versionName "[^"]*"/versionName "1.2.0"/' "$GRADLE"
+            grep -E "versionCode|versionName" "$GRADLE" || true
+          fi
+
       - name: Build Debug APK
         shell: bash
         run: |
