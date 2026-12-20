@@ -34,7 +34,7 @@ jobs:
         run: |
           if [ ! -f package.json ]; then
             npm init -y
-            npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 --legacy-peer-deps
+            npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 @capacitor-firebase/authentication@6.0.0 --legacy-peer-deps
           else
             npm install --legacy-peer-deps
           fi
@@ -49,10 +49,13 @@ jobs:
           if [ -f index.html ]; then
             cp -f index.html www/index.html
           fi
+          if [ -f firebase-bridge.js ]; then
+            cp -f firebase-bridge.js www/firebase-bridge.js
+          fi
           if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
             cat <<'EOF' > capacitor.config.json
           {
-            "appId": "com.nartech.tetrapak",
+            "appId": "com.thenartechnologies.tetrapakanalytics",
             "appName": "TetraPak Production Analytics",
             "webDir": "www",
             "bundledWebRuntime": false
@@ -78,6 +81,12 @@ jobs:
             if [ -d "/tmp/android_main_res_backup" ]; then
               cp -rf /tmp/android_main_res_backup/. android/app/src/main/res/
             fi
+          fi
+          if [ -f "google-services.json" ]; then
+            cp -f google-services.json android/app/google-services.json
+            echo "Copied google-services.json to android/app/"
+          else
+            echo "WARNING: google-services.json not found in repo root!"
           fi
           npx cap sync android
           python3 - <<'PYEOF'
@@ -173,7 +182,6 @@ jobs:
               out.write(data)
           print(f"Extracted native splash image: {out_img} ({len(data):,} bytes)")
 
-          # Full-screen splash layer-list (used ONLY on the launch theme & MainActivity window, NEVER on AppTheme/dialogs)
           splash_bg_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n'
@@ -188,7 +196,6 @@ jobs:
           with open(os.path.join(res_main, "drawable", "splash_bg.xml"), "w", encoding="utf-8") as f:
               f.write(splash_bg_xml)
 
-          # 1x1 transparent drawable so Android 12+ never renders a circular cropped splash icon
           v31_icon_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n'
@@ -199,7 +206,6 @@ jobs:
           with open(os.path.join(res_main, "drawable", "splash_v31_icon.xml"), "w", encoding="utf-8") as f:
               f.write(v31_icon_xml)
 
-          # Patch ONLY AppTheme.NoActionBarLaunch in values/styles.xml (leave AppTheme & AppTheme.NoActionBar untouched so prompt/alert dialogs stay clean)
           styles_path = os.path.join(res_main, "values", "styles.xml")
           if os.path.isfile(styles_path):
               with open(styles_path, "r", encoding="utf-8") as f:
@@ -231,7 +237,6 @@ jobs:
                   f.write(s_new)
               print(f"Patched ONLY AppTheme.NoActionBarLaunch in values/styles.xml (matches={count})")
 
-          # Android 12+ (API 31+): bypass the circular system splash screen completely so full-screen splash_bg appears immediately
           v31_xml = (
               '<?xml version="1.0" encoding="utf-8"?>\n'
               '<resources>\n'
@@ -724,6 +729,12 @@ jobs:
             echo "Gradle build failed after 3 attempts."
             exit 1
           fi
+
+      - name: Print Debug SHA-1 (For Firebase Console)
+        shell: bash
+        run: |
+          echo "=== COPY THIS SHA-1 TO FIREBASE CONSOLE ==="
+          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
