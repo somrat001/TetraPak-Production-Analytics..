@@ -89,6 +89,16 @@ function persistAuthSession(user) {
   return userObj;
 }
 
+function formatAuthError(err, fallback = "Error") {
+  const code = (err && err.code) || "";
+  if (code === "auth/email-already-in-use") return "এই Gmail দিয়ে আগে থেকেই অ্যাকাউন্ট আছে। Login করুন।";
+  if (code === "auth/invalid-email") return "Gmail/Email ঠিকানা সঠিক নয়।";
+  if (code === "auth/weak-password") return "Password অন্তত ৬ অক্ষরের হতে হবে।";
+  if (code === "auth/invalid-credential") return "Email বা Password সঠিক নয়।";
+  if (code === "auth/network-request-failed") return "ইন্টারনেট সংযোগে সমস্যা হয়েছে।";
+  return (err && err.message) || code || fallback;
+}
+
 export async function loginUser(email, password) {
   if (!isOnline()) throw new Error("Login করতে ইন্টারনেট সংযোগ প্রয়োজন।");
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
@@ -105,15 +115,17 @@ export async function signUpUser(email, password) {
 
 export async function loginWithGoogle() {
   if (!isOnline()) throw new Error("Google Sign-In করতে ইন্টারনেট সংযোগ প্রয়োজন।");
+  if (isCapacitorNative()) {
+    throw new Error(
+      "APK-এর ভেতরে Browser Google redirect আটকে যায়। Email/Password দিয়ে Sign up বা Login করুন (অথবা Native Google Auth plugin যুক্ত করতে হবে)।"
+    );
+  }
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     persistAuthSession(cred.user);
     return cred.user;
   } catch (err) {
     const code = (err && err.code) || "";
-    if (isCapacitorNative()) {
-      throw new Error("APK WebView-তে Google Sign-In সরাসরি কাজ করে না (কোড: " + (code || "webview") + ")।");
-    }
     if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
       await signInWithRedirect(auth, googleProvider);
       return null;
@@ -223,12 +235,20 @@ function getAuthInputs() {
   const passInput =
     root.querySelector('input[type="password"]') ||
     root.querySelector('input[name*="pass" i], input[id*="pass" i], input[placeholder*="password" i], input[placeholder*="পাসওয়ার্ড"]');
-  const msgEl = root.querySelector(".welcome-message, .auth-message, [data-auth-message]") || document.querySelector("#authMessage");
+  let msgEl = root.querySelector(".welcome-message, .auth-message, [data-auth-message]") || document.querySelector("#authMessage");
+  if (!msgEl && root.querySelector(".welcome-auth-card, .welcome-form")) {
+    msgEl = document.createElement("div");
+    msgEl.id = "narBridgeAuthMessage";
+    msgEl.className = "welcome-message";
+    (root.querySelector(".welcome-auth-card") || root.querySelector(".welcome-form")).appendChild(msgEl);
+  }
   return { emailInput, passInput, msgEl };
 }
 
 function setAuthMessage(msgEl, text, type = "") {
   if (!msgEl) return;
+  msgEl.removeAttribute("hidden");
+  msgEl.style.display = "block";
   msgEl.className = "welcome-message" + (type ? " " + type : "");
   msgEl.textContent = text;
 }
@@ -265,6 +285,15 @@ function bindAuthButtons() {
   if (!root) return;
   scrubOldNoFirebaseText();
 
+  const formEl = root.querySelector("form");
+  if (formEl && formEl.dataset.narFormBound !== "1") {
+    formEl.dataset.narFormBound = "1";
+    formEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+  }
+
   const submitBtn = root.querySelector(".welcome-submit");
   if (submitBtn && submitBtn.dataset.narAuthBound !== "1") {
     submitBtn.dataset.narAuthBound = "1";
@@ -272,13 +301,16 @@ function bindAuthButtons() {
       const { emailInput, passInput, msgEl } = getAuthInputs();
       const email = emailInput ? emailInput.value.trim() : "";
       const pass = passInput ? passInput.value : "";
-      if (!email || !pass) return;
+      if (!email || !pass) {
+        setAuthMessage(msgEl, "আগে সঠিক Gmail এবং Password লিখুন।", "is-error");
+        return;
+      }
 
       e.preventDefault();
       e.stopImmediatePropagation();
 
       const signup = isSignupModeActive();
-      setAuthMessage(msgEl, signup ? "Sign up হচ্ছে..." : "Login হচ্ছে...");
+      setAuthMessage(msgEl, signup ? "নতুন অ্যাকাউন্ট তৈরি হচ্ছে..." : "Login হচ্ছে...");
       try {
         if (signup) {
           await signUpUser(email, pass);
@@ -288,7 +320,7 @@ function bindAuthButtons() {
           setAuthMessage(msgEl, "Login সফল হয়েছে।", "is-success");
         }
       } catch (err) {
-        setAuthMessage(msgEl, (signup ? "Sign up" : "Login") + " ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
+        setAuthMessage(msgEl, (signup ? "Sign up ব্যর্থ: " : "Login ব্যর্থ: ") + formatAuthError(err), "is-error");
       }
     }, true);
   }
@@ -305,17 +337,17 @@ function bindAuthButtons() {
         const email = emailInput ? emailInput.value.trim() : "";
         const pass = passInput ? passInput.value : "";
         if (!email || !pass) {
-          setAuthMessage(msgEl, "আগে Email এবং Password লিখুন।", "is-error");
+          setAuthMessage(msgEl, "আগে সঠিক Gmail এবং Password লিখুন।", "is-error");
           return;
         }
         e.preventDefault();
         e.stopImmediatePropagation();
-        setAuthMessage(msgEl, "Sign up হচ্ছে...");
+        setAuthMessage(msgEl, "নতুন অ্যাকাউন্ট তৈরি হচ্ছে...");
         try {
           await signUpUser(email, pass);
-          setAuthMessage(msgEl, "Sign up সফল হয়েছে।", "is-success");
+          setAuthMessage(msgEl, "অ্যাকাউন্ট তৈরি সফল হয়েছে।", "is-success");
         } catch (err) {
-          setAuthMessage(msgEl, "Sign up ব্যর্থ: " + (err.message || err.code || "Error"), "is-error");
+          setAuthMessage(msgEl, "Sign up ব্যর্থ: " + formatAuthError(err), "is-error");
         }
       }, true);
     }
@@ -332,7 +364,7 @@ function bindAuthButtons() {
           await loginWithGoogle();
           hideLocalGoogleSheetIfOpen();
         } catch (err) {
-          setAuthMessage(msgEl, err.message || err.code || "Google Sign-In Error", "is-error");
+          setAuthMessage(msgEl, formatAuthError(err, "Google Sign-In ব্যর্থ হয়েছে।"), "is-error");
         }
       }, true);
     }
