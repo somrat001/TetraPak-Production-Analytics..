@@ -90,6 +90,36 @@ jobs:
           fi
           npx cap sync android
           python3 - <<'PYEOF'
+          import os, json
+          # 1. Verify google-services.json
+          gs_path = "android/app/google-services.json"
+          if os.path.isfile(gs_path):
+              with open(gs_path, "r", encoding="utf-8") as f:
+                  gs = json.load(f)
+              pkgs = [c.get("client_info", {}).get("android_client_info", {}).get("package_name") for c in gs.get("client", [])]
+              print("google-services.json packages:", pkgs)
+          # 2. Ensure google-services classpath in android/build.gradle
+          root_gradle = "android/build.gradle"
+          if os.path.isfile(root_gradle):
+              with open(root_gradle, "r", encoding="utf-8") as f:
+                  txt = f.read()
+              if "com.google.gms:google-services" not in txt:
+                  txt = txt.replace("dependencies {", "dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'", 1)
+                  with open(root_gradle, "w", encoding="utf-8") as f:
+                      f.write(txt)
+                  print("Added google-services classpath to android/build.gradle")
+          # 3. Ensure google-services plugin applied in android/app/build.gradle
+          app_gradle = "android/app/build.gradle"
+          if os.path.isfile(app_gradle):
+              with open(app_gradle, "r", encoding="utf-8") as f:
+                  atxt = f.read()
+              if "apply plugin: 'com.google.gms.google-services'" not in atxt:
+                  atxt += "\napply plugin: 'com.google.gms.google-services'\n"
+                  with open(app_gradle, "w", encoding="utf-8") as f:
+                      f.write(atxt)
+                  print("Applied google-services plugin in android/app/build.gradle")
+          PYEOF
+          python3 - <<'PYEOF'
           import base64, os, re
           pub_dir = "android/app/src/main/assets/public"
           idx_path = os.path.join(pub_dir, "index.html")
@@ -243,8 +273,8 @@ jobs:
               '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.NoActionBar">\n'
               '        <item name="android:windowIsTranslucent">true</item>\n'
               '        <item name="android:windowBackground">@drawable/splash_bg</item>\n'
-              '        <item name="android:statusBarColor">#06265b</item>'
-              '\n        <item name="android:navigationBarColor">#06265b</item>\n'
+              '        <item name="android:statusBarColor">#06265b</item>\n'
+              '        <item name="android:navigationBarColor">#06265b</item>\n'
               '        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>\n'
               '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_v31_icon</item>\n'
               '    </style>\n'
