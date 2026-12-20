@@ -73,4 +73,158 @@ function persistAuthSession(user) {
   const gate = document.getElementById("welcomeGate");
   if (gate) {
     gate.style.display = "none";
-    gate
+    gate.setAttribute("hidden", "");
+  }
+  const appEl = document.querySelector("main.app");
+  if (appEl) {
+    appEl.style.display = "block";
+    appEl.style.visibility = "visible";
+    appEl.style.opacity = "1";
+  }
+  const navEl = document.querySelector("nav.tp-bottom-nav");
+  if (navEl) {
+    navEl.style.display = "";
+    navEl.style.visibility = "visible";
+    navEl.style.opacity = "1";
+  }
+  return userObj;
+}
+
+export async function loginUser(email, password) {
+  if (!isOnline()) throw new Error("Login করতে ইন্টারনেট সংযোগ প্রয়োজন।");
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  if (!isAdminUser(cred.user) && !cred.user.emailVerified) {
+    await signOut(auth);
+    throw new Error("আপনার Gmail এখনো Verify করা হয়নি। Gmail-এর Inbox/Spam চেক করে ভেরিফিকেশন লিংকে ক্লিক করুন।");
+  }
+  persistAuthSession(cred.user);
+  return cred.user;
+}
+
+export async function signUpUser(email, password) {
+  if (!isOnline()) throw new Error("Sign up করতে ইন্টারনেট সংযোগ প্রয়োজন।");
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  await sendEmailVerification(cred.user);
+  await signOut(auth);
+  return cred.user;
+}
+
+export async function loginWithGoogle() {
+  if (!isOnline()) throw new Error("Google Sign-In করতে ইন্টারনেট সংযোগ প্রয়োজন।");
+  if (isCapacitorNative()) {
+    throw new Error("APK-তে Native Google Auth plugin সেটআপ করা নেই। Email/Password দিয়ে Sign Up বা Login করুন।");
+  }
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    persistAuthSession(cred.user);
+    return cred.user;
+  } catch (err) {
+    const code = (err && err.code) || "";
+    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function resetPassword(email) {
+  if (!isOnline()) throw new Error("Password reset করতে ইন্টারনেট সংযোগ প্রয়োজন।");
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function logoutUser() {
+  if (isOnline()) await signOut(auth);
+  localStorage.removeItem("narSignedInUser_v2");
+  document.documentElement.classList.remove("nar-authed");
+  document.body.classList.remove("admin-session");
+}
+
+export async function redeemCoupon(code) {
+  if (!isOnline()) throw new Error("Coupon redeem করতে ইন্টারনেট চালু রাখুন।");
+  const user = auth.currentUser;
+  if (!user) throw new Error("আগে Login করুন।");
+
+  const cleanCode = code.trim().toUpperCase();
+  const couponRef = doc(db, "coupons", cleanCode);
+  const snap = await getDoc(couponRef);
+
+  if (!snap.exists()) throw new Error("এই Coupon কোডটি সঠিক নয়।");
+  const data = snap.data();
+  if (data.used === true) throw new Error("এই Coupon কোডটি আগেই ব্যবহার করা হয়েছে।");
+
+  await updateDoc(couponRef, {
+    used: true,
+    redeemedByUid: user.uid,
+    redeemedByEmail: user.email,
+    redeemedAt: serverTimestamp()
+  });
+
+  const localEntitlements = JSON.parse(localStorage.getItem("nar_coupons_redeemed") || "[]");
+  if (!localEntitlements.includes(cleanCode)) {
+    localEntitlements.push(cleanCode);
+    localStorage.setItem("nar_coupons_redeemed", JSON.stringify(localEntitlements));
+  }
+  return { code: cleanCode, reward: data.reward || "unlocked" };
+}
+
+export async function fetchRemoteMeta() {
+  const cacheKey = "nar_remote_meta_cache";
+  if (!isOnline()) return JSON.parse(localStorage.getItem(cacheKey) || "null");
+  const snap = await getDoc(doc(db, "app_meta", "config"));
+  if (!snap.exists()) return JSON.parse(localStorage.getItem(cacheKey) || "null");
+  const payload = snap.data();
+  localStorage.setItem(cacheKey, JSON.stringify(payload));
+  return payload;
+}
+
+export async function adminSaveCoupon(code, reward = "pro_access") {
+  const user = auth.currentUser;
+  if (!isAdminUser(user)) throw new Error("শুধুমাত্র Admin এই কাজ করতে পারবে।");
+  const cleanCode = code.trim().toUpperCase();
+  await setDoc(doc(db, "coupons", cleanCode), {
+    code: cleanCode,
+    reward,
+    used: false,
+    createdAt: serverTimestamp()
+  });
+}
+
+export function watchAuth(callback) {
+  return onAuthStateChanged(auth, (user) => {
+    callback({ user, isAdmin: isAdminUser(user), online: isOnline() });
+  });
+}
+
+const bridgeApi = {
+  ready: true,
+  app,
+  ADMIN_EMAIL,
+  auth,
+  db,
+  isOnline,
+  isAdminUser,
+  loginUser,
+  signUpUser,
+  loginWithGoogle,
+  resetPassword,
+  logoutUser,
+  redeemCoupon,
+  fetchRemoteMeta,
+  adminSaveCoupon,
+  watchAuth
+};
+
+if (typeof window !== "undefined") {
+  window.NARFirebaseBridge = bridgeApi;
+  window.firebaseBridgeReady = true;
+  window.dispatchEvent(new CustomEvent("nar-firebase-ready", { detail: bridgeApi }));
+}
+
+getRedirectResult(auth)
+  .then((cred) => {
+    if (cred && cred.user) {
+      persistAuthSession(cred.user);
+    }
+  })
+  .catch(() => {});
