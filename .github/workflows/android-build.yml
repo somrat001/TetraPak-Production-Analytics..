@@ -243,8 +243,8 @@ jobs:
               '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.NoActionBar">\n'
               '        <item name="android:windowIsTranslucent">true</item>\n'
               '        <item name="android:windowBackground">@drawable/splash_bg</item>\n'
-              '        <item name="android:statusBarColor">#06265b</item>\n'
-              '        <item name="android:navigationBarColor">#06265b</item>\n'
+              '        <item name="android:statusBarColor">#06265b</item>'
+              '\n        <item name="android:navigationBarColor">#06265b</item>\n'
               '        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>\n'
               '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_v31_icon</item>\n'
               '    </style>\n'
@@ -734,7 +734,8 @@ jobs:
         shell: bash
         run: |
           echo "=== COPY THIS SHA-1 TO FIREBASE CONSOLE ==="
-          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          cd android
+          ./gradlew signingReport --no-daemon | grep -E "Variant:|SHA1:|SHA-256:" || true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
