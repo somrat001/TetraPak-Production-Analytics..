@@ -34,7 +34,7 @@ jobs:
         run: |
           if [ ! -f package.json ]; then
             npm init -y
-            npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 @capacitor-firebase/authentication@6.0.0 --legacy-peer-deps
+            npm install @capacitor/core@6.2.0 @capacitor/cli@6.2.0 @capacitor/android@6.2.0 --legacy-peer-deps
           else
             npm install --legacy-peer-deps
           fi
@@ -82,43 +82,7 @@ jobs:
               cp -rf /tmp/android_main_res_backup/. android/app/src/main/res/
             fi
           fi
-          if [ -f "google-services.json" ]; then
-            cp -f google-services.json android/app/google-services.json
-            echo "Copied google-services.json to android/app/"
-          else
-            echo "WARNING: google-services.json not found in repo root!"
-          fi
           npx cap sync android
-          python3 - <<'PYEOF'
-          import os, json
-          # 1. Verify google-services.json
-          gs_path = "android/app/google-services.json"
-          if os.path.isfile(gs_path):
-              with open(gs_path, "r", encoding="utf-8") as f:
-                  gs = json.load(f)
-              pkgs = [c.get("client_info", {}).get("android_client_info", {}).get("package_name") for c in gs.get("client", [])]
-              print("google-services.json packages:", pkgs)
-          # 2. Ensure google-services classpath in android/build.gradle
-          root_gradle = "android/build.gradle"
-          if os.path.isfile(root_gradle):
-              with open(root_gradle, "r", encoding="utf-8") as f:
-                  txt = f.read()
-              if "com.google.gms:google-services" not in txt:
-                  txt = txt.replace("dependencies {", "dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'", 1)
-                  with open(root_gradle, "w", encoding="utf-8") as f:
-                      f.write(txt)
-                  print("Added google-services classpath to android/build.gradle")
-          # 3. Ensure google-services plugin applied in android/app/build.gradle
-          app_gradle = "android/app/build.gradle"
-          if os.path.isfile(app_gradle):
-              with open(app_gradle, "r", encoding="utf-8") as f:
-                  atxt = f.read()
-              if "apply plugin: 'com.google.gms.google-services'" not in atxt:
-                  atxt += "\napply plugin: 'com.google.gms.google-services'\n"
-                  with open(app_gradle, "w", encoding="utf-8") as f:
-                      f.write(atxt)
-                  print("Applied google-services plugin in android/app/build.gradle")
-          PYEOF
           python3 - <<'PYEOF'
           import base64, os, re
           pub_dir = "android/app/src/main/assets/public"
@@ -133,7 +97,6 @@ jobs:
                       vf.write(vbytes)
                   html = html[:mv.start()] + '<script id="tp-header-video-data" type="text/plain"></script>' + html[mv.end():]
                   print(f"Extracted header-bg.mp4 ({len(vbytes):,} bytes) to assets/public")
-              # Also strip legacy unused deferred header bg if present
               html = re.sub(r'<style id="tp-deferred-hdr-bg">.*?</style>', '', html, flags=re.S)
               with open(idx_path, "w", encoding="utf-8") as f:
                   f.write(html)
@@ -410,22 +373,6 @@ jobs:
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
-                  Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
-                      final String trace = android.util.Log.getStackTraceString(throwable);
-                      runOnUiThread(() -> {
-                          try {
-                              android.widget.ScrollView sv = new android.widget.ScrollView(MainActivity.this);
-                              android.widget.TextView tv = new android.widget.TextView(MainActivity.this);
-                              tv.setText("CRASH ERROR:\n\n" + trace);
-                              tv.setTextColor(android.graphics.Color.WHITE);
-                              tv.setBackgroundColor(android.graphics.Color.parseColor("#8B0000"));
-                              tv.setPadding(32, 90, 32, 32);
-                              tv.setTextIsSelectable(true);
-                              sv.addView(tv);
-                              setContentView(sv);
-                          } catch (Exception ignored) {}
-                      });
-                  });
                   try {
                       int bgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
                       if (bgId != 0) getWindow().setBackgroundDrawableResource(bgId);
@@ -775,13 +722,6 @@ jobs:
             echo "Gradle build failed after 3 attempts."
             exit 1
           fi
-
-      - name: Print Debug SHA-1 (For Firebase Console)
-        shell: bash
-        run: |
-          echo "=== COPY THIS SHA-1 TO FIREBASE CONSOLE ==="
-          cd android
-          ./gradlew signingReport --no-daemon | grep -E "Variant:|SHA1:|SHA-256:" || true
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
