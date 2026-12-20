@@ -187,12 +187,18 @@ export async function adminSaveCoupon(code, days = 30, unlimited = false) {
   const cleanCode = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
   if (cleanCode.length < 4) throw new Error("কুপন কোড কমপক্ষে ৪ অক্ষরের হতে হবে।");
 
-  // Support both (code, days, unlimited) and (code, { days, unlimited })
   let isUnlimited = Boolean(unlimited);
   let validDays = 30;
+  let unlimitedFeatures = false;
+  let features = [];
+  let storageMB = 0;
+
   if (typeof days === "object" && days !== null) {
-    isUnlimited = Boolean(days.unlimited);
+    isUnlimited = Boolean(days.unlimitedDays || days.unlimited);
     validDays = isUnlimited ? 0 : Math.max(1, parseInt(days.days, 10) || 30);
+    unlimitedFeatures = Boolean(days.unlimitedFeatures);
+    features = Array.isArray(days.features) ? days.features : [];
+    storageMB = Number(days.storageMB) > 0 ? Math.floor(Number(days.storageMB)) : 0;
   } else if (String(days).toLowerCase() === "unlimited") {
     isUnlimited = true;
     validDays = 0;
@@ -208,6 +214,11 @@ export async function adminSaveCoupon(code, days = 30, unlimited = false) {
     code: cleanCode,
     days: validDays,
     unlimited: isUnlimited,
+    unlimitedDays: isUnlimited,
+    unlimitedFeatures,
+    features,
+    storageMB,
+    maxUses: 1,
     reward: isUnlimited ? "premium_unlimited" : `premium_${validDays}d`,
     used: false,
     usedBy: null,
@@ -263,7 +274,7 @@ export async function redeemCoupon(code) {
     const uData = uSnap.exists() ? uSnap.data() : {};
 
     const now = Date.now();
-    const isUnlimited = Boolean(uData.premiumUnlimited || cData.unlimited);
+    const isUnlimited = Boolean(uData.premiumUnlimited || cData.unlimitedDays || cData.unlimited);
     const addDays = Math.max(0, parseInt(cData.days, 10) || 0);
     let premiumUntil = null;
 
@@ -271,6 +282,12 @@ export async function redeemCoupon(code) {
       const baseTime = uData.premiumUntil && uData.premiumUntil > now ? uData.premiumUntil : now;
       premiumUntil = baseTime + (addDays > 0 ? addDays : 30) * 24 * 60 * 60 * 1000;
     }
+
+    const prevFeats = Array.isArray(uData.features) ? uData.features : [];
+    const newFeats = Array.isArray(cData.features) ? cData.features : [];
+    const mergedFeats = Array.from(new Set([...prevFeats, ...newFeats]));
+    const addedStorage = Number(cData.storageMB || 0);
+    const totalStorageMB = Number(uData.storageMB || 0) + addedStorage;
 
     tx.update(couponRef, {
       used: true,
@@ -285,7 +302,10 @@ export async function redeemCoupon(code) {
         email: user.email || "",
         isPremium: true,
         premiumUnlimited: isUnlimited,
+        unlimitedDays: isUnlimited,
         premiumUntil: premiumUntil,
+        features: mergedFeats,
+        storageMB: totalStorageMB,
         lastCoupon: cleanCode,
         updatedAt: serverTimestamp()
       },
@@ -296,13 +316,15 @@ export async function redeemCoupon(code) {
       ok: true,
       code: cleanCode,
       unlimited: isUnlimited,
+      unlimitedDays: isUnlimited,
       days: isUnlimited ? 0 : addDays > 0 ? addDays : 30,
       premiumUntil,
+      features: mergedFeats,
+      storageMB: addedStorage,
       reward: cData.reward || "pro_access"
     };
   });
 
-  // Save offline cache
   const localEntitlements = JSON.parse(localStorage.getItem("nar_coupons_redeemed") || "[]");
   if (!localEntitlements.includes(cleanCode)) {
     localEntitlements.push(cleanCode);
@@ -314,7 +336,10 @@ export async function redeemCoupon(code) {
       uid: user.uid,
       isPremium: true,
       unlimited: result.unlimited,
-      premiumUntil: result.premiumUntil
+      unlimitedDays: result.unlimitedDays,
+      premiumUntil: result.premiumUntil,
+      features: result.features,
+      storageMB: result.storageMB
     })
   );
 
@@ -324,33 +349,53 @@ export async function redeemCoupon(code) {
 export async function getPremiumStatus() {
   const user = auth.currentUser;
   if (user && isAdminUser(user)) {
-    return { isPremium: true, unlimited: true, daysLeft: Infinity, premiumUntil: null };
+    return { isPremium: true, unlimited: true, unlimitedDays: true, daysLeft: Infinity, premiumUntil: null, features: [], storageMB: 0 };
   }
 
-  // Offline fallback
   if (!isOnline() || !user) {
     try {
       const cached = JSON.parse(localStorage.getItem(PREMIUM_CACHE_KEY) || "null");
       if (cached && (!user || cached.uid === user.uid)) {
-        if (cached.unlimited) return { isPremium: true, unlimited: true, daysLeft: Infinity, premiumUntil: null };
+        if (cached.unlimited || cached.unlimitedDays) {
+          return {
+            isPremium: true,
+            unlimited: true,
+            unlimitedDays: true,
+            daysLeft: Infinity,
+            premiumUntil: null,
+            features: Array.isArray(cached.features) ? cached.features : [],
+            storageMB: Number(cached.storageMB || 0)
+          };
+        }
         if (cached.premiumUntil && cached.premiumUntil > Date.now()) {
           const daysLeft = Math.ceil((cached.premiumUntil - Date.now()) / (24 * 60 * 60 * 1000));
-          return { isPremium: true, unlimited: false, daysLeft, premiumUntil: cached.premiumUntil };
+          return {
+            isPremium: true,
+            unlimited: false,
+            unlimitedDays: false,
+            daysLeft,
+            premiumUntil: cached.premiumUntil,
+            features: Array.isArray(cached.features) ? cached.features : [],
+            storageMB: Number(cached.storageMB || 0)
+          };
         }
       }
     } catch (_) {}
-    return { isPremium: false, unlimited: false, daysLeft: 0, premiumUntil: null };
+    return { isPremium: false, unlimited: false, unlimitedDays: false, daysLeft: 0, premiumUntil: null, features: [], storageMB: 0 };
   }
 
   const uSnap = await getDoc(doc(db, "users", user.uid));
   if (!uSnap.exists()) {
     localStorage.removeItem(PREMIUM_CACHE_KEY);
-    return { isPremium: false, unlimited: false, daysLeft: 0, premiumUntil: null };
+    return { isPremium: false, unlimited: false, unlimitedDays: false, daysLeft: 0, premiumUntil: null, features: [], storageMB: 0 };
   }
 
   const d = uSnap.data();
-  if (d.premiumUnlimited) {
-    const status = { isPremium: true, unlimited: true, daysLeft: Infinity, premiumUntil: null };
+  const feats = Array.isArray(d.features) ? d.features : [];
+  const stor = Number(d.storageMB || 0);
+
+  if (d.premiumUnlimited || d.unlimitedDays) {
+    const status = { isPremium: true, unlimited: true, unlimitedDays: true, daysLeft: Infinity, premiumUntil: null, features: feats, storageMB: stor };
     localStorage.setItem(PREMIUM_CACHE_KEY, JSON.stringify({ uid: user.uid, ...status }));
     return status;
   }
@@ -358,13 +403,13 @@ export async function getPremiumStatus() {
   const now = Date.now();
   if (d.premiumUntil && d.premiumUntil > now) {
     const daysLeft = Math.ceil((d.premiumUntil - now) / (24 * 60 * 60 * 1000));
-    const status = { isPremium: true, unlimited: false, daysLeft, premiumUntil: d.premiumUntil };
+    const status = { isPremium: true, unlimited: false, unlimitedDays: false, daysLeft, premiumUntil: d.premiumUntil, features: feats, storageMB: stor };
     localStorage.setItem(PREMIUM_CACHE_KEY, JSON.stringify({ uid: user.uid, ...status }));
     return status;
   }
 
   localStorage.removeItem(PREMIUM_CACHE_KEY);
-  return { isPremium: false, unlimited: false, daysLeft: 0, premiumUntil: null };
+  return { isPremium: false, unlimited: false, unlimitedDays: false, daysLeft: 0, premiumUntil: null, features: [], storageMB: 0 };
 }
 
 export async function fetchRemoteMeta() {
@@ -408,7 +453,7 @@ const bridgeApi = {
 if (typeof window !== "undefined") {
   window.NARFirebaseBridge = bridgeApi;
   window.NARCoupon = {
-    create: ({ code, days = 30, unlimited = false }) => adminSaveCoupon(code, days, unlimited),
+    create: (opts) => adminSaveCoupon(opts.code, opts),
     listAll: adminListCoupons,
     remove: adminDeleteCoupon,
     redeem: redeemCoupon,
