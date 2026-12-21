@@ -248,18 +248,60 @@ jobs:
           print("Native full-screen splash configured cleanly (dialogs unaffected).")
           PYEOF
 
-      - name: Configure Storage Permissions in AndroidManifest
+      - name: Configure Storage Permissions & APK FileProvider
         shell: bash
         run: |
           set -e
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if [ -f "$MANIFEST" ]; then
-            if ! grep -q "WRITE_EXTERNAL_STORAGE" "$MANIFEST"; then
-              sed -i 's|<application|    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n\n    <application|' "$MANIFEST"
-            fi
-          fi
+          RES_XML="android/app/src/main/res/xml"
+          mkdir -p "$RES_XML"
 
-      - name: Add Android Native Print & Offline File Bridge
+          cat <<'EOF' > "$RES_XML/nar_apk_paths.xml"
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <external-files-path name="downloads_files" path="Download/" />
+              <external-path name="external_downloads" path="Download/" />
+          </paths>
+          EOF
+
+          python3 - <<'PYEOF'
+          import os
+          path = "android/app/src/main/AndroidManifest.xml"
+          if not os.path.isfile(path):
+              raise SystemExit(0)
+          with open(path, "r", encoding="utf-8") as f:
+              src = f.read()
+
+          perms = []
+          if "WRITE_EXTERNAL_STORAGE" not in src:
+              perms.append('    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />')
+          if "READ_EXTERNAL_STORAGE" not in src:
+              perms.append('    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />')
+          if "REQUEST_INSTALL_PACKAGES" not in src:
+              perms.append('    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />')
+          if perms:
+              src = src.replace("<application", "\n".join(perms) + "\n\n    <application", 1)
+
+          if "nar.apkprovider" not in src:
+              provider_xml = (
+                  '        <provider\n'
+                  '            android:name="androidx.core.content.FileProvider"\n'
+                  '            android:authorities="${applicationId}.nar.apkprovider"\n'
+                  '            android:exported="false"\n'
+                  '            android:grantUriPermissions="true">\n'
+                  '            <meta-data\n'
+                  '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+                  '                android:resource="@xml/nar_apk_paths" />\n'
+                  '        </provider>\n'
+              )
+              src = src.replace("</application>", provider_xml + "    </application>", 1)
+
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(src)
+          print("AndroidManifest patched with install permission and FileProvider.")
+          PYEOF
+
+      - name: Add Android Native Print, Offline File & In-App APK Updater Bridge
         shell: bash
         run: |
           set -e
@@ -271,14 +313,17 @@ jobs:
           fi
           echo "Patching: $MAIN_ACT"
           PKG=$(grep '^package ' "$MAIN_ACT" | head -n 1)
-          echo "$PKG" > "$MAIN_ACT"
-          cat <<'EOF' >> "$MAIN_ACT"
+          cat <<EOF > "$MAIN_ACT"
+          ${PKG}
 
+          import android.app.DownloadManager;
+          import android.content.BroadcastReceiver;
           import android.content.ContentResolver;
           import android.content.ContentUris;
           import android.content.ContentValues;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.IntentFilter;
           import android.database.Cursor;
           import android.net.Uri;
           import android.os.Build;
@@ -290,10 +335,12 @@ jobs:
           import android.print.PrintDocumentAdapter;
           import android.print.PrintManager;
           import android.provider.MediaStore;
+          import android.provider.Settings;
           import android.util.Base64;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
+          import androidx.core.content.FileProvider;
           import com.getcapacitor.BridgeActivity;
           import java.io.ByteArrayOutputStream;
           import java.io.File;
@@ -371,6 +418,138 @@ jobs:
                   }
               }
 
+              private class AndroidApkUpdater {
+                  private long currentDownloadId = -1L;
+                  private Uri pendingInstallUri = null;
+                  private boolean receiverRegistered = false;
+
+                  private final BroadcastReceiver onComplete = new BroadcastReceiver() {
+                      @Override
+                      public void onReceive(Context context, Intent intent) {
+                          long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
+                          if (id != currentDownloadId) return;
+                          try {
+                              DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                              if (dm == null) return;
+                              DownloadManager.Query q = new DownloadManager.Query();
+                              q.setFilterById(id);
+                              try (Cursor c = dm.query(q)) {
+                                  if (c != null && c.moveToFirst()) {
+                                      int status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                                      if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                                          Uri uri = dm.getUriForDownloadedFile(id);
+                                          notifyWeb("done", 100, "Download complete. Opening installer...");
+                                          installApkUri(uri);
+                                      } else {
+                                          notifyWeb("error", 0, "APK download failed.");
+                                      }
+                                  }
+                              }
+                          } catch (Exception e) {
+                              notifyWeb("error", 0, e.getMessage() != null ? e.getMessage() : "Installer error");
+                          }
+                      }
+                  };
+
+                  private void notifyWeb(final String state, final int progress, final String message) {
+                      runOnUiThread(() -> {
+                          try {
+                              if (bridge != null && bridge.getWebView() != null) {
+                                  String safeMsg = message.replace("\\", "\\\\").replace("'", "\\'");
+                                  String js = "window.dispatchEvent(new CustomEvent('nar-apk-update',{detail:{state:'"
+                                          + state + "',progress:" + progress + ",message:'" + safeMsg + "'}}));";
+                                  bridge.getWebView().evaluateJavascript(js, null);
+                              }
+                          } catch (Exception ignored) {}
+                      });
+                  }
+
+                  private void installApkUri(Uri downloadedUri) {
+                      try {
+                          if (downloadedUri == null) {
+                              notifyWeb("error", 0, "Downloaded APK URI missing.");
+                              return;
+                          }
+                          pendingInstallUri = downloadedUri;
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                              notifyWeb("permission", 100, "Allow 'Install unknown apps' to finish update.");
+                              Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                      Uri.parse("package:" + getPackageName()));
+                              permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                              startActivity(permIntent);
+                              return;
+                          }
+
+                          Uri installUri = downloadedUri;
+                          if ("file".equalsIgnoreCase(downloadedUri.getScheme())) {
+                              File f = new File(downloadedUri.getPath());
+                              installUri = FileProvider.getUriForFile(
+                                      this, getPackageName() + ".nar.apkprovider", f);
+                          }
+
+                          Intent intent = new Intent(Intent.ACTION_VIEW);
+                          intent.setDataAndType(installUri, "application/vnd.android.package-archive");
+                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          startActivity(intent);
+                      } catch (Exception e) {
+                          notifyWeb("error", 0, "Could not open installer.");
+                      }
+                  }
+
+                  public void resumePendingInstallIfAllowed() {
+                      if (pendingInstallUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                              && getPackageManager().canRequestPackageInstalls()) {
+                          Uri uri = pendingInstallUri;
+                          pendingInstallUri = null;
+                          installApkUri(uri);
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public boolean startUpdate(final String apkUrl, final String fileName) {
+                      if (apkUrl == null || (!apkUrl.startsWith("https://") && !apkUrl.startsWith("http://"))) {
+                          return false;
+                      }
+                      runOnUiThread(() -> {
+                          try {
+                              if (!receiverRegistered) {
+                                  IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                      registerReceiver(onComplete, filter, Context.RECEIVER_EXPORTED);
+                                  } else {
+                                      registerReceiver(onComplete, filter);
+                                  }
+                                  receiverRegistered = true;
+                              }
+
+                              String safeName = (fileName == null || fileName.trim().isEmpty())
+                                      ? "TetraPak-1.2.0.apk"
+                                      : fileName.trim().replaceAll("[^a-zA-Z0-9._-]+", "_");
+                              if (!safeName.toLowerCase().endsWith(".apk")) safeName += ".apk";
+
+                              DownloadManager.Request req = new DownloadManager.Request(Uri.parse(apkUrl));
+                              req.setTitle("TetraPak Production Analytics Update");
+                              req.setDescription("Downloading " + safeName);
+                              req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                              req.setDestinationInExternalFilesDir(MainActivity.this, Environment.DIRECTORY_DOWNLOADS, safeName);
+
+                              DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                              if (dm == null) {
+                                  notifyWeb("error", 0, "Download service unavailable.");
+                                  return;
+                              }
+                              currentDownloadId = dm.enqueue(req);
+                              notifyWeb("downloading", 10, "Downloading update inside app...");
+                          } catch (Exception e) {
+                              notifyWeb("error", 0, "Download failed to start.");
+                          }
+                      });
+                      return true;
+                  }
+              }
+
+              private AndroidApkUpdater apkUpdaterBridge;
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   try {
@@ -400,6 +579,7 @@ jobs:
                       }
                   } catch (Exception ignored) {}
                   if (this.bridge != null && this.bridge.getWebView() != null) {
+                      apkUpdaterBridge = new AndroidApkUpdater();
                       this.bridge.getWebView().setBackgroundColor(android.graphics.Color.TRANSPARENT);
                       this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
                       this.bridge.getWebView().addJavascriptInterface(new AndroidSplashBridge(), "AndroidSplash");
@@ -407,6 +587,7 @@ jobs:
                       this.bridge.getWebView().addJavascriptInterface(new AndroidFileBridge(), "AndroidFileBridge");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidBackBridge(), "AndroidBack");
                       this.bridge.getWebView().addJavascriptInterface(new AndroidSessionBridge(), "AndroidSession");
+                      this.bridge.getWebView().addJavascriptInterface(apkUpdaterBridge, "AndroidApkUpdater");
                   }
                   getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
                       @Override
@@ -429,6 +610,14 @@ jobs:
                           }
                       }
                   });
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  if (apkUpdaterBridge != null) {
+                      apkUpdaterBridge.resumePendingInstallIfAllowed();
+                  }
               }
 
               private String sanitizeFilename(String raw) {
@@ -681,7 +870,7 @@ jobs:
               }
           }
           EOF
-          echo "Print and Offline File bridges added successfully."
+          echo "Print, Offline File, and In-App APK Updater bridges added successfully."
 
       - name: Configure Maven Central Mirror (Avoid 429 Rate Limit)
         shell: bash
@@ -707,12 +896,23 @@ jobs:
       - name: Set APK Version (1.2.0)
         shell: bash
         run: |
-          GRADLE="android/app/build.gradle"
-          if [ -f "$GRADLE" ]; then
-            sed -i 's/versionCode [0-9]*/versionCode 12/' "$GRADLE"
-            sed -i 's/versionName "[^"]*"/versionName "1.2.0"/' "$GRADLE"
-            grep -E "versionCode|versionName" "$GRADLE" || true
-          fi
+          python3 - <<'PYEOF'
+          import glob, re, sys
+          candidates = glob.glob("android/app/build.gradle*")
+          if not candidates:
+              print("ERROR: android/app/build.gradle not found")
+              sys.exit(1)
+          path = candidates[0]
+          with open(path, "r", encoding="utf-8") as f:
+              src = f.read()
+          src2, c_code = re.subn(r'(versionCode\s*=?\s*)\d+', r'\g<1>12', src)
+          src3, c_name = re.subn(r'(versionName\s*=?\s*["\'])[^"\']*(["\'])', r'\g<1>1.2.0\g<2>', src2)
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(src3)
+          print(f"Patched {path}: versionCode={c_code}, versionName={c_name}")
+          if c_code == 0 or c_name == 0:
+              sys.exit(1)
+          PYEOF
 
       - name: Build Debug APK
         shell: bash
