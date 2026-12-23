@@ -1,6 +1,6 @@
 /* ==========================================================================
    TetraPak Production Analytics — V36 Master Upgrade Module
-   Preserves 100% of existing Welcome, Home, Production, T.P, Settings & Admin UI.
+   Includes: 18 Core Upgrades + Header Animation Controls + Time Icon Fix
    ========================================================================== */
 (function () {
   "use strict";
@@ -10,6 +10,7 @@
   const SAVED_CREDS_KEY = "narSavedLoginCreds_v36";
   const META_CACHE_KEY = "nar_remote_meta_cache";
   const LEGAL_LANG_KEY = "narLegalLang_v36";
+  const ANIM_SETTINGS_KEY = "narAnimSettings_v36";
 
   const PHOTO_ICON_SVG =
     '<svg class="v19-ico v19-ico-photo" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
@@ -98,6 +99,39 @@
   }
 
   /* ========================================================================
+     0. ANIMATION SETTINGS HELPER (APPLIED IMMEDIATELY AT LOAD)
+     ======================================================================== */
+  function readAnimSettings() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(ANIM_SETTINGS_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return {
+          home: raw.home !== false,
+          others: raw.others !== false
+        };
+      }
+    } catch (_) {}
+    return { home: true, others: true };
+  }
+
+  function applyAnimSettings(cfg) {
+    const c = cfg || readAnimSettings();
+    if (document.body) {
+      document.body.classList.toggle("v36-anim-home-off", !c.home);
+      document.body.classList.toggle("v36-anim-others-off", !c.others);
+    }
+    return c;
+  }
+
+  function saveAnimSettings(cfg) {
+    const clean = { home: Boolean(cfg.home), others: Boolean(cfg.others) };
+    try { localStorage.setItem(ANIM_SETTINGS_KEY, JSON.stringify(clean)); } catch (_) {}
+    return applyAnimSettings(clean);
+  }
+
+  applyAnimSettings();
+
+  /* ========================================================================
      1. INJECT SCOPED CSS (ZERO OVERWRITE OF EXISTING WELCOME/APP DESIGN)
      ======================================================================== */
   function injectStyles() {
@@ -105,6 +139,208 @@
     const st = document.createElement("style");
     st.id = "v36-upgrade-style";
     st.textContent = `
+      /* --- BRIGHT VISIBLE CLOCK & CALENDAR ICONS ON DARK INPUTS --- */
+      body:not([data-theme="arctic"]):not([data-theme="champagne"]) input[type="time"],
+      body:not([data-theme="arctic"]):not([data-theme="champagne"]) input[type="date"],
+      body:not([data-theme="arctic"]):not([data-theme="champagne"]) input[type="month"] {
+        color-scheme: dark !important;
+      }
+      body:not([data-theme="arctic"]):not([data-theme="champagne"]) input[type="time"]::-webkit-calendar-picker-indicator,
+      body:not([data-theme="arctic"]):not([data-theme="champagne"]) input[type="date"]::-webkit-calendar-picker-indicator,
+      body:not([data-theme="arctic"]):not([data-theme="champagne"]) input[type="month"]::-webkit-calendar-picker-indicator {
+        filter: invert(84%) sepia(42%) saturate(950%) hue-rotate(155deg) brightness(115%) contrast(105%) !important;
+        opacity: 1 !important;
+        cursor: pointer !important;
+      }
+      body[data-theme="arctic"] input[type="time"]::-webkit-calendar-picker-indicator,
+      body[data-theme="champagne"] input[type="time"]::-webkit-calendar-picker-indicator {
+        filter: none !important;
+        opacity: 1 !important;
+      }
+
+      /* --- HEADER SETTING 3-TAB BAR & ANIMATION SWITCH PANEL --- */
+      #headerSettingPage .tp-hdr-mode-tabs {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 6px !important;
+      }
+      #headerSettingPage .tp-hdr-mode-tab {
+        min-width: 0 !important;
+        padding: 9px 4px !important;
+        font-size: 11.5px !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+      }
+      .v36-anim-panel {
+        margin-top: 12px;
+        display: grid;
+        gap: 10px;
+      }
+      .v36-anim-card {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 13px 14px;
+        border-radius: 13px;
+        background: #0d254e;
+        border: 1.4px solid rgba(56, 189, 248, 0.42);
+      }
+      body[data-theme="arctic"] .v36-anim-card,
+      body[data-theme="champagne"] .v36-anim-card {
+        background: #f4f8fd;
+        border-color: #b8cfee;
+      }
+      .v36-anim-info {
+        min-width: 0;
+        flex: 1;
+      }
+      .v36-anim-info b {
+        display: block;
+        font-size: 14px;
+        font-weight: 900;
+        color: #ffffff;
+        margin-bottom: 3px;
+      }
+      body[data-theme="arctic"] .v36-anim-info b,
+      body[data-theme="champagne"] .v36-anim-info b {
+        color: #102a52 !important;
+      }
+      .v36-anim-info small {
+        display: block;
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: #c6dff8;
+        font-weight: 600;
+      }
+      body[data-theme="arctic"] .v36-anim-info small,
+      body[data-theme="champagne"] .v36-anim-info small {
+        color: #466083 !important;
+      }
+      .v36-toggle {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        cursor: pointer;
+        flex: 0 0 auto;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+      }
+      .v36-toggle input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+        pointer-events: none;
+      }
+      .v36-toggle-track {
+        width: 50px;
+        height: 28px;
+        border-radius: 28px;
+        background: #334155;
+        border: 1.5px solid #64748b;
+        position: relative;
+        transition: background .18s ease, border-color .18s ease;
+        display: block;
+      }
+      .v36-toggle-track::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 21px;
+        height: 21px;
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+        transition: transform .18s ease;
+      }
+      .v36-toggle input:checked + .v36-toggle-track {
+        background: linear-gradient(120deg, #059669, #10b981);
+        border-color: #6ee7b7;
+      }
+      .v36-toggle input:checked + .v36-toggle-track::after {
+        transform: translateX(22px);
+      }
+      .v36-anim-status-bar {
+        padding: 9px 12px;
+        border-radius: 10px;
+        background: rgba(16, 185, 129, 0.14);
+        border: 1.2px solid #34d399;
+        color: #6ee7b7 !important;
+        font-size: 12px;
+        font-weight: 800;
+        text-align: center;
+      }
+
+      /* --- ANIMATION KILL SWITCHES --- */
+      /* 1) Home Page Animation OFF: Stops ONLY Home 4 KPI cards & 2 Diagrams */
+      body.v36-anim-home-off #home .dashboard-kpis,
+      body.v36-anim-home-off #home .dashboard-kpis *,
+      body.v36-anim-home-off #home .dashboard-kpis *::before,
+      body.v36-anim-home-off #home .dashboard-kpis *::after,
+      body.v36-anim-home-off #home .tp-neon-panel,
+      body.v36-anim-home-off #home .tp-neon-panel *,
+      body.v36-anim-home-off #home .tp-neon-panel *::before,
+      body.v36-anim-home-off #home .tp-neon-panel *::after {
+        animation: none !important;
+        animation-play-state: paused !important;
+        transition: none !important;
+      }
+
+      /* 2) Others Animation OFF: Stops ALL animations EXCEPT Home 4 KPIs & 2 Diagrams */
+      body.v36-anim-others-off header.tp-header,
+      body.v36-anim-others-off header.tp-header *,
+      body.v36-anim-others-off header.tp-header *::before,
+      body.v36-anim-others-off header.tp-header *::after,
+      body.v36-anim-others-off nav.tp-bottom-nav,
+      body.v36-anim-others-off nav.tp-bottom-nav *,
+      body.v36-anim-others-off nav.tp-bottom-nav *::before,
+      body.v36-anim-others-off nav.tp-bottom-nav *::after,
+      body.v36-anim-others-off #home .tp-home-pill-row,
+      body.v36-anim-others-off #home .tp-home-pill-row *,
+      body.v36-anim-others-off #home .tp-entry-actions,
+      body.v36-anim-others-off #home .tp-entry-actions *,
+      body.v36-anim-others-off #home .recent-card,
+      body.v36-anim-others-off #home .recent-card *,
+      body.v36-anim-others-off #home .new-home-content,
+      body.v36-anim-others-off #home .new-home-content *,
+      body.v36-anim-others-off #production,
+      body.v36-anim-others-off #production *,
+      body.v36-anim-others-off #tpreport,
+      body.v36-anim-others-off #tpreport *,
+      body.v36-anim-others-off #settings,
+      body.v36-anim-others-off #settings *,
+      body.v36-anim-others-off #notes,
+      body.v36-anim-others-off #notes *,
+      body.v36-anim-others-off #prodSummary,
+      body.v36-anim-others-off #prodSummary *,
+      body.v36-anim-others-off #history,
+      body.v36-anim-others-off #history *,
+      body.v36-anim-others-off #tpMiniCalc,
+      body.v36-anim-others-off #tpMiniCalc *,
+      body.v36-anim-others-off #welcomeGate,
+      body.v36-anim-others-off #welcomeGate *,
+      body.v36-anim-others-off footer,
+      body.v36-anim-others-off footer * {
+        animation: none !important;
+        animation-play-state: paused !important;
+        transition: none !important;
+      }
+
+      /* 3) BOTH OFF: Guaranteed 100% zero animations anywhere */
+      body.v36-anim-home-off.v36-anim-others-off *,
+      body.v36-anim-home-off.v36-anim-others-off *::before,
+      body.v36-anim-home-off.v36-anim-others-off *::after {
+        animation: none !important;
+        animation-play-state: paused !important;
+        transition: none !important;
+      }
+
       /* Sign Up T&C checkbox row (matches Welcome light card) */
       .v36-tc-row{display:flex;align-items:flex-start;gap:9px;margin:2px 0 10px;padding:8px 10px;border-radius:11px;background:#f0f7ff;border:1.5px solid #bfd7f7;text-align:left;transition:border-color .2s}
       .v36-tc-row.v36-shake{animation:v36Shake .36s ease;border-color:#dc2626!important;background:#fff1f2!important}
@@ -140,7 +376,7 @@
       .v36-btn-save{background:linear-gradient(100deg,#063288,#0a57c7)!important;color:#fff!important}
       .v36-btn-no{background:#e7effa!important;color:#1b3661!important}
 
-      /* Fullscreen Terms & Privacy Modal (Matches Demo BN/EN + Back + Agree & Go Back) */
+      /* Fullscreen Terms & Privacy Modal */
       #v36LegalModal{position:fixed;inset:0;z-index:200200;background:#05142e;color:#f1f7ff;display:flex;flex-direction:column}
       #v36LegalModal[hidden]{display:none!important}
       .v36-legal-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:max(12px,env(safe-area-inset-top,10px)) 12px 11px;background:linear-gradient(110deg,#062254,#0a4594);border-bottom:2px solid #2ef2a9;flex:0 0 auto}
@@ -204,6 +440,134 @@
   }
 
   /* ========================================================================
+     1B. HEADER SETTING -> ANIMATION TAB (HOME PAGE + OTHERS ON/OFF)
+     ======================================================================== */
+  function patchHeaderAnimationSetting() {
+    const hsPage = document.getElementById("headerSettingPage");
+    if (!hsPage || document.getElementById("tpHdrTabAnim")) return;
+
+    const tabsWrap = hsPage.querySelector(".tp-hdr-mode-tabs");
+    const sizePanel = document.getElementById("tpHeaderSizePanel");
+    if (!tabsWrap || !sizePanel) return;
+
+    // Update Settings home subtitle cleanly
+    const hsOpt = document.querySelector('#settingsHome button[onclick*="headerSettingPage"] span:not(.chevron)');
+    if (hsOpt) hsOpt.textContent = "Header Icon (12), Header Size & Animation Settings";
+
+    // Add 3rd tab: Animation
+    const animTab = document.createElement("button");
+    animTab.type = "button";
+    animTab.id = "tpHdrTabAnim";
+    animTab.className = "tp-hdr-mode-tab";
+    animTab.textContent = "✨ Animation";
+    animTab.onclick = () => window.switchHeaderSettingCategory("anim");
+    tabsWrap.appendChild(animTab);
+
+    // Add Animation panel
+    const animPanel = document.createElement("div");
+    animPanel.id = "tpHeaderAnimPanel";
+    animPanel.className = "v36-anim-panel";
+    animPanel.hidden = true;
+    animPanel.innerHTML =
+      '<div class="v36-anim-status-bar" id="v36AnimStatusBar">All Animations ON</div>' +
+      '<div class="v36-anim-card">' +
+      '  <div class="v36-anim-info">' +
+      "    <b>Home Page Animation</b>" +
+      "    <small>Home পেজের ৪টি KPI কার্ড ও নিচের ২টি ডায়াগ্রামের অ্যানিমেশন অন/অফ করুন।</small>" +
+      "  </div>" +
+      '  <label class="v36-toggle" aria-label="Home Page Animation">' +
+      '    <input type="checkbox" id="v36AnimHomeToggle">' +
+      '    <span class="v36-toggle-track"></span>' +
+      "  </label>" +
+      "</div>" +
+      '<div class="v36-anim-card">' +
+      '  <div class="v36-anim-info">' +
+      "    <b>Others Animation</b>" +
+      "    <small>Home পেজের ৪টি KPI ও ২টি ডায়াগ্রাম বাদে অ্যাপের বাকি সব অ্যানিমেশন অন/অফ করুন।</small>" +
+      "  </div>" +
+      '  <label class="v36-toggle" aria-label="Others Animation">' +
+      '    <input type="checkbox" id="v36AnimOthersToggle">' +
+      '    <span class="v36-toggle-track"></span>' +
+      "  </label>" +
+      "</div>" +
+      '<div class="actions" style="margin-top:4px">' +
+      '  <button type="button" class="secondary" id="v36AnimAllOffBtn">⚡ Turn Off All (Low CPU)</button>' +
+      '  <button type="button" class="primary" id="v36AnimAllOnBtn">✨ Reset Default (All ON)</button>' +
+      "</div>";
+
+    sizePanel.parentNode.insertBefore(animPanel, sizePanel.nextSibling);
+
+    const homeCb = document.getElementById("v36AnimHomeToggle");
+    const othersCb = document.getElementById("v36AnimOthersToggle");
+    const statusBar = document.getElementById("v36AnimStatusBar");
+
+    function syncAnimUI() {
+      const cfg = readAnimSettings();
+      homeCb.checked = cfg.home;
+      othersCb.checked = cfg.others;
+      if (cfg.home && cfg.others) {
+        statusBar.textContent = "✨ All Animations ON (Default)";
+      } else if (cfg.home && !cfg.others) {
+        statusBar.textContent = "📊 Home Page (4 KPI + 2 Diagrams) Only — Others OFF";
+      } else if (!cfg.home && cfg.others) {
+        statusBar.textContent = "🎯 Others Animation ON — Home Page Animation OFF";
+      } else {
+        statusBar.textContent = "⚡ All Animations OFF — Maximum CPU & Battery Saver";
+      }
+      applyAnimSettings(cfg);
+    }
+
+    homeCb.onchange = () => {
+      saveAnimSettings({ home: homeCb.checked, others: othersCb.checked });
+      syncAnimUI();
+    };
+    othersCb.onchange = () => {
+      saveAnimSettings({ home: homeCb.checked, others: othersCb.checked });
+      syncAnimUI();
+    };
+    document.getElementById("v36AnimAllOffBtn").onclick = () => {
+      saveAnimSettings({ home: false, others: false });
+      syncAnimUI();
+    };
+    document.getElementById("v36AnimAllOnBtn").onclick = () => {
+      saveAnimSettings({ home: true, others: true });
+      syncAnimUI();
+    };
+
+    const origSwitch = window.switchHeaderSettingCategory;
+    window.switchHeaderSettingCategory = function (cat) {
+      const iconTab = document.getElementById("tpHdrTabIcon");
+      const sizeTab = document.getElementById("tpHdrTabSize");
+      const designPanel = document.getElementById("tpHeaderDesignPanel");
+
+      if (cat === "anim") {
+        if (iconTab) iconTab.classList.remove("active");
+        if (sizeTab) sizeTab.classList.remove("active");
+        animTab.classList.add("active");
+        if (designPanel) designPanel.hidden = true;
+        if (sizePanel) sizePanel.hidden = true;
+        animPanel.hidden = false;
+        syncAnimUI();
+        return;
+      }
+
+      animTab.classList.remove("active");
+      animPanel.hidden = true;
+      if (typeof origSwitch === "function") {
+        origSwitch(cat);
+      } else {
+        const isSize = cat === "size";
+        if (iconTab) iconTab.classList.toggle("active", !isSize);
+        if (sizeTab) sizeTab.classList.toggle("active", isSize);
+        if (designPanel) designPanel.hidden = isSize;
+        if (sizePanel) sizePanel.hidden = !isSize;
+      }
+    };
+
+    syncAnimUI();
+  }
+
+  /* ========================================================================
      2. SAVED CREDENTIALS (AUTO-FILL DROPDOWN & SAVE PASSWORD PROMPT)
      ======================================================================== */
   function readSavedCreds() {
@@ -255,13 +619,13 @@
     div.setAttribute("aria-modal", "true");
     div.innerHTML =
       '<div class="v36-savepw-box">' +
-      '<h3>🔑 Save Password?</h3>' +
-      '<p>পরের বার লগইন করার সময় জিমেইল বক্সে ক্লিক করলেই যেন অটো-ফিল হয়, তার জন্য পাসওয়ার্ড সেভ করে রাখবেন?</p>' +
+      "<h3>🔑 Save Password?</h3>" +
+      "<p>পরের বার লগইন করার সময় জিমেইল বক্সে ক্লিক করলেই যেন অটো-ফিল হয়, তার জন্য পাসওয়ার্ড সেভ করে রাখবেন?</p>" +
       '<div class="v36-savepw-preview"><b id="v36SpEmail"></b><span>••••••••</span></div>' +
       '<div class="v36-savepw-btns">' +
       '<button type="button" class="v36-btn-no" id="v36SpNo">Not Now</button>' +
       '<button type="button" class="v36-btn-save" id="v36SpYes">Save Password</button>' +
-      '</div></div>';
+      "</div></div>";
     document.body.appendChild(div);
     document.getElementById("v36SpNo").onclick = () => {
       pendingSaveCred = null;
@@ -292,7 +656,6 @@
     if (!emailInput || emailInput.dataset.v36AutofillBound) return;
     emailInput.dataset.v36AutofillBound = "1";
 
-    // Google Password Manager attributes
     emailInput.setAttribute("name", "username");
     emailInput.setAttribute("autocomplete", "username");
     if (passInput) {
@@ -321,10 +684,10 @@
         '<div class="v36-saved-dd-head"><span>Saved Accounts</span><span>Tap to Auto-fill</span></div>' +
         list.map((it, idx) =>
           '<div class="v36-saved-item" data-idx="' + idx + '">' +
-          '<div class="v36-saved-main"><span class="v36-saved-mail">' + esc(it.email) + '</span>' +
+          '<div class="v36-saved-main"><span class="v36-saved-mail">' + esc(it.email) + "</span>" +
           '<span class="v36-saved-dots">••••••••</span></div>' +
           '<button type="button" class="v36-saved-del" data-del="' + esc(it.email) + '" aria-label="Remove">×</button>' +
-          '</div>'
+          "</div>"
         ).join("");
       dd.hidden = false;
     }
@@ -392,18 +755,18 @@
       '  <div class="v36-lang-switch">' +
       '    <button type="button" id="v36LangBn">বাংলা</button>' +
       '    <button type="button" id="v36LangEn">EN</button>' +
-      '  </div>' +
-      '</div>' +
+      "  </div>" +
+      "</div>" +
       '<div class="v36-legal-scroll">' +
       '  <div class="v36-legal-card">' +
       '    <h2 class="v36-legal-title" id="v36LegalTitle">Terms & Conditions</h2>' +
       '    <p class="v36-legal-sub" id="v36LegalSub">TetraPak Production Analytics • The NAR Technologies</p>' +
       '    <div class="v36-legal-body" id="v36LegalBody"></div>' +
-      '  </div>' +
-      '</div>' +
+      "  </div>" +
+      "</div>" +
       '<div class="v36-legal-foot" id="v36LegalFoot" hidden>' +
       '  <button type="button" class="v36-agree-btn" id="v36AgreeBackBtn">✓ Agree &amp; Go Back</button>' +
-      '</div>';
+      "</div>";
     document.body.appendChild(m);
 
     document.getElementById("v36LegalBackBtn").onclick = () => closeV36Legal();
@@ -427,9 +790,7 @@
 
     const backBtn = document.getElementById("v36LegalBackBtn");
     if (backBtn) {
-      backBtn.textContent = legalState.source === "signup"
-        ? (isBn ? "← Back to Sign Up" : "← Back to Sign Up")
-        : (isBn ? "← Back to Settings" : "← Back to Settings");
+      backBtn.textContent = legalState.source === "signup" ? "← Back to Sign Up" : "← Back to Settings";
     }
     const bnBtn = document.getElementById("v36LangBn");
     const enBtn = document.getElementById("v36LangEn");
@@ -475,7 +836,6 @@
      4. WELCOME PAGE: SIGN UP T&C, REGISTERED FORGOT PASSWORD & GOOGLE MAINT
      ======================================================================== */
   function patchWelcomePage() {
-    // 4a. Sign Up Terms & Conditions checkbox (ONLY in Sign Up view)
     const sv = document.getElementById("welcomeSignupView");
     if (sv && !document.getElementById("v36SignupTcWrap")) {
       const submitBtn = sv.querySelector(".welcome-submit");
@@ -487,7 +847,7 @@
           '<input type="checkbox" id="v36SignupTcCheck" aria-label="Agree to Terms and Conditions">' +
           '<label class="v36-tc-label" for="v36SignupTcCheck">' +
           'আমি অ্যাপের <button type="button" class="v36-tc-link" id="v36OpenTcFromSignup">Terms &amp; Conditions</button> পড়েছি এবং মেনে নিচ্ছি।' +
-          '</label>';
+          "</label>";
 
         const errEl = document.createElement("div");
         errEl.id = "v36TcError";
@@ -512,7 +872,6 @@
       }
     }
 
-    // 4b. Forgot Password view — ONLY Registered Email box!
     const fv = document.getElementById("welcomeForgotView");
     if (fv && !fv.dataset.v36Patched) {
       fv.dataset.v36Patched = "1";
@@ -534,14 +893,12 @@
       if (subBtn) subBtn.textContent = "Send Reset Link";
     }
 
-    // 4c. Override Google Sign In / Sign Up -> Maintenance Work On Going
     window.openGoogleAuthModal = function () {
       const msg = "Maintenance Work On Going — মেইনটেইন্যান্স এর কাজ চলতেছে। অনুগ্রহ করে Email ও Password দিয়ে Login / Sign Up করুন।";
       if (typeof window.setWelcomeMsg === "function") window.setWelcomeMsg(msg, "error");
       alert("🛠️ Maintenance Work On Going\n\nমেইনটেইন্যান্স এর কাজ চলতেছে। অনুগ্রহ করে Email ও Password দিয়ে Login / Sign Up করুন।");
     };
 
-    // 4d. Override submitEmailSignUp to enforce T&C checkbox + Save Password prompt
     const origSignUp = window.submitEmailSignUp;
     window.submitEmailSignUp = async function () {
       const cb = document.getElementById("v36SignupTcCheck");
@@ -570,7 +927,6 @@
       }
     };
 
-    // 4e. Override submitEmailLogin to trigger Save Password prompt + Admin Cloud Hydration
     const origLogin = window.submitEmailLogin;
     window.submitEmailLogin = async function () {
       const email = (document.getElementById("loginEmail")?.value || "").trim().toLowerCase();
@@ -589,7 +945,6 @@
       } catch (_) {}
     };
 
-    // 4f. Override submitForgotPassword to enforce Registered-Only Gmail check
     window.submitForgotPassword = async function () {
       const email = (document.getElementById("forgotEmail")?.value || "").trim().toLowerCase();
       if (!/^[a-zA-Z0-9._%+-]+@gmail\.com$/i.test(email)) {
@@ -629,7 +984,6 @@
         + DEFAULT '0' AUTO-CLEAR ON FOCUS/TYPING
      ======================================================================== */
   function patchSettingsPage() {
-    // 5a. Add Terms & Conditions + Privacy Policy right above About
     const home = document.getElementById("settingsHome");
     if (home && !document.getElementById("v36BtnTerms")) {
       const aboutBtn = home.querySelector('button[onclick*="aboutPage"]');
@@ -653,14 +1007,13 @@
       }
     }
 
-    // 5b. Add Change Password card inside My Account (#myAccountPage)
     const accPage = document.getElementById("myAccountPage");
     if (accPage && !document.getElementById("v36ChangePwCard")) {
       const card = document.createElement("div");
       card.id = "v36ChangePwCard";
       card.className = "card";
       card.innerHTML =
-        '<h2>🔒 Change Password</h2>' +
+        "<h2>🔒 Change Password</h2>" +
         '<p class="note">আপনার বর্তমান পাসওয়ার্ড দিয়ে নতুন পাসওয়ার্ড সেট করুন।</p>' +
         '<div style="display:grid;gap:10px">' +
         '  <div><label for="v36OldPw">Old Password</label><input id="v36OldPw" type="password" autocomplete="current-password" placeholder="বর্তমান পাসওয়ার্ড লিখুন"></div>' +
@@ -668,7 +1021,7 @@
         '  <div><label for="v36ConfirmPw">Confirm New Password</label><input id="v36ConfirmPw" type="password" autocomplete="new-password" placeholder="নতুন পাসওয়ার্ড আবার লিখুন"></div>' +
         '  <div class="actions" style="margin:4px 0 0"><button type="button" class="primary" id="v36ChangePwBtn">Update Password</button></div>' +
         '  <p class="note" id="v36ChangePwMsg" style="min-height:18px;margin:0;font-weight:800"></p>' +
-        '</div>';
+        "</div>";
       accPage.appendChild(card);
 
       document.getElementById("v36ChangePwBtn").onclick = async () => {
@@ -704,7 +1057,6 @@
       };
     }
 
-    // 5c. Default "0" auto-clear on focus/typing across Settings & Production number inputs
     document.addEventListener("focusin", (e) => {
       const el = e.target;
       if (!el || el.tagName !== "INPUT" || el.type !== "number" || el.readOnly || el.disabled) return;
@@ -739,7 +1091,6 @@
     const keysWrap = calc.querySelector(".mini-calc-keys");
     if (!keysWrap) return;
 
-    // Ensure ⌫ button is right on the keypad beside '.' and '='
     if (!keysWrap.querySelector('[data-v23calc="⌫"]')) {
       const eqBtn = keysWrap.querySelector('[data-v23calc="="]');
       const backKey = document.createElement("button");
@@ -751,7 +1102,6 @@
       else keysWrap.appendChild(backKey);
     }
 
-    // Clone keysWrap & topbar back button to strip any duplicate listeners from earlier scripts
     const freshKeys = keysWrap.cloneNode(true);
     keysWrap.parentNode.replaceChild(freshKeys, keysWrap);
 
@@ -796,7 +1146,7 @@
 
     function pressKey(k) {
       const now = Date.now();
-      if (now - lastPressTs < 85) return; // Strict anti-double-click guard
+      if (now - lastPressTs < 85) return;
       lastPressTs = now;
 
       const isDigit = /^\d$/.test(k);
@@ -1093,7 +1443,7 @@
           '<div class="saved-report-row">' +
           '<div class="pdf-icon">PDF</div>' +
           '<div class="saved-report-info">' +
-          '<b>Production Report - ' + esc(dateText.split(",")[0] || "Saved Report") + "</b>" +
+          "<b>Production Report - " + esc(dateText.split(",")[0] || "Saved Report") + "</b>" +
           "<small>" + esc(dateText) + " • " + esc(r.line || "") + " • " + esc(r.shift || "") + " Shift" + noteCnt + "</small>" +
           "</div>" +
           '<button class="download-report" onclick="openReportPdf(' + idx + ')" aria-label="Open PDF" title="Open PDF">' +
@@ -1170,7 +1520,6 @@
       summaryRows.map((a) => "<tr><th>" + a[0] + "</th><td>" + a[1] + "</td><th>" + a[2] + "</th><td>" + a[3] + "</td></tr>").join("") +
       "</tbody></table>";
 
-    // Reason photos
     let photosMarkup = "";
     try {
       if (typeof window.readPhotos === "function" && Array.isArray(r.photoIds) && r.photoIds.length) {
@@ -1195,7 +1544,6 @@
       "</tbody></table>" +
       (photosMarkup ? '<div class="report-photos">' + photosMarkup + "</div>" : "");
 
-    // Saved PDF Notes (multiple notes + photos)
     const pdfNotes = Array.isArray(r.pdfNotes) ? r.pdfNotes : [];
     let notesHtml = "";
     if (pdfNotes.length) {
@@ -1228,7 +1576,6 @@
       notesHtml = "<h3>Additional Notes</h3>" + renderedNotes.join("");
     }
 
-    // Add Note composer UI (always placed below existing notes so unlimited notes can be added!)
     const addNoteSection = metaRef
       ? '<div class="v36-no-print pdf-add-note-wrap">' +
         '  <button type="button" id="pdfToggleNoteBtn" class="pdf-add-note-btn" onclick="togglePdfNoteBox()">＋ Add Note</button>' +
@@ -1405,7 +1752,7 @@
       const groups = Array.isArray(window.tpGroups) ? window.tpGroups : [];
       host.innerHTML =
         '<div class="v36-formula-card">' +
-        '<h4><span>Daily Production Report — মূল ফর্মুলা</span></h4>' +
+        "<h4><span>Daily Production Report — মূল ফর্মুলা</span></h4>" +
         "<ul>" +
         "<li><b>Auto Mode Cartons:</b> floor(Production Counter ÷ Carton Size)</li>" +
         "<li><b>Auto Mode Total Counter:</b> Cartons × Carton Size</li>" +
@@ -1432,7 +1779,7 @@
     } else {
       host.innerHTML =
         '<div class="v36-formula-card">' +
-        '<h4><span>Production Entry — সাধারণ ফর্মুলা</span></h4>' +
+        "<h4><span>Production Entry — সাধারণ ফর্মুলা</span></h4>" +
         "<ul>" +
         "<li><b>Production Minute:</b> max(0, (Stop Time − Start Time) − CIP Minutes)</li>" +
         "<li><b>Cartons:</b> floor((Current Counter − Old Counter) ÷ Carton Size)</li>" +
@@ -1600,7 +1947,6 @@
     const ap = document.getElementById("adminPage");
     if (!ap || document.getElementById("v36AdminSyncCard")) return;
 
-    // A. Global Online/Offline Sync Card
     const syncCard = document.createElement("div");
     syncCard.id = "v36AdminSyncCard";
     syncCard.className = "card";
@@ -1616,7 +1962,6 @@
       "</div>" +
       '<button type="button" class="primary" id="v36SaveGlobalSyncBtn" style="width:100%">Save Global Sync Switch</button>';
 
-    // B. Live Terms & Privacy Editor Card (BN / EN)
     const legalCard = document.createElement("div");
     legalCard.id = "v36AdminLegalCard";
     legalCard.className = "card";
@@ -1635,12 +1980,11 @@
       '  <button type="button" class="secondary" id="v36ResetLegalBtn">Load Default Text</button>' +
       "</div>";
 
-    // C. Firebase Cloud Users & Per-User Sync + PDF Reports Card
     const usersCard = document.createElement("div");
     usersCard.id = "v36AdminCloudUsersCard";
     usersCard.className = "card";
     usersCard.innerHTML =
-      '<h3>👥 Cloud Users — Per-User Online/Offline &amp; PDF Reports</h3>' +
+      "<h3>👥 Cloud Users — Per-User Online/Offline &amp; PDF Reports</h3>" +
       '<p class="note">প্রতিটি ইউজারকে আলাদাভাবে Default / Force Online / Force Offline করুন এবং অনলাইন ইউজারদের রিপোর্ট PDF দেখুন।</p>' +
       '<button type="button" class="secondary" id="v36RefreshCloudUsersBtn" style="margin-bottom:8px">↻ Refresh Cloud Users</button>' +
       '<div id="v36CloudUsersHost"><p class="note">Refresh চাপুন বা অ্যাডমিন লগইন করুন।</p></div>';
@@ -1649,7 +1993,6 @@
     ap.appendChild(usersCard);
     ap.appendChild(legalCard);
 
-    // Sync Switch UI
     const chk = document.getElementById("v36GlobalSyncCheck");
     function paintGlobalSyncUI(on) {
       chk.checked = !!on;
@@ -1676,7 +2019,6 @@
       }
     };
 
-    // Legal Editor logic
     function loadLegalIntoDraft() {
       const cur = getLiveLegalData();
       legalDraft.termsBn = cur.termsBn;
@@ -1713,7 +2055,6 @@
       }
     };
 
-    // Cloud Users refresh
     document.getElementById("v36RefreshCloudUsersBtn").onclick = () => renderV36CloudUsers();
     window.__v36SyncAdminCardsFromMeta = (meta) => {
       if (!meta) return;
@@ -1854,7 +2195,6 @@
   }
 
   function hookAdminPersistenceToCloud() {
-    // Wrap key Admin save functions so changes ALWAYS persist to Firebase Firestore
     const wrap = (fnName, onAfter) => {
       const orig = window[fnName];
       if (typeof orig !== "function" || orig.__v36CloudWrapped) return;
@@ -1903,7 +2243,6 @@
       if (list[0]) window.NARFirebaseBridge?.submitSupportComplaintToCloud?.(list[0]).catch(() => {});
     });
 
-    // Hybrid Report Sync on saveReport & deleteSavedReport (0 writes when offline mode)
     const origSaveRep = window.saveReport;
     if (typeof origSaveRep === "function" && !origSaveRep.__v36SyncWrapped) {
       window.saveReport = async function () {
@@ -1968,7 +2307,6 @@
       if (isAdmin && user) hydrateAdminFromCloud();
     });
 
-    // Immediate refresh when coming back online or resuming from minimized/background!
     function onResumeOrOnline() {
       if (!bridge.isOnline()) return;
       bridge.fetchRemoteMeta().then((m) => m && applyRemoteMetaRealtime(m)).catch(() => {});
@@ -2016,6 +2354,8 @@
      ======================================================================== */
   function initV36() {
     injectStyles();
+    applyAnimSettings();
+    patchHeaderAnimationSetting();
     patchWelcomePage();
     patchSettingsPage();
     patchCalculator();
