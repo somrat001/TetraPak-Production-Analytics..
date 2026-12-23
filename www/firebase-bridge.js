@@ -6,6 +6,9 @@ import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
   GoogleAuthProvider,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
   signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
@@ -49,6 +52,7 @@ googleProvider.setCustomParameters({ prompt: "select_account" });
 
 const PREMIUM_CACHE_KEY = "nar_premium_status_v1";
 const META_CACHE_KEY = "nar_remote_meta_cache";
+const USER_DOC_CACHE_KEY = "nar_user_doc_cache_v1";
 
 export function isOnline() {
   return typeof navigator !== "undefined" ? navigator.onLine !== false : true;
@@ -70,6 +74,27 @@ function isCapacitorNative() {
       typeof window.Capacitor.isNativePlatform === "function" &&
       window.Capacitor.isNativePlatform()
   );
+}
+
+function getCachedMeta() {
+  try { return JSON.parse(localStorage.getItem(META_CACHE_KEY) || "null") || {}; } catch (_) { return {}; }
+}
+
+function getCachedUserDoc() {
+  try { return JSON.parse(localStorage.getItem(USER_DOC_CACHE_KEY) || "null") || {}; } catch (_) { return {}; }
+}
+
+export function resolveUserSyncEnabled(metaConfig, userDoc) {
+  const meta = metaConfig || getCachedMeta();
+  const uDoc = userDoc || getCachedUserDoc();
+  const mode = String(uDoc?.syncMode || "default").toLowerCase();
+  if (mode === "online") return true;
+  if (mode === "offline") return false;
+  return Boolean(meta?.globalOnlineSync === true);
+}
+
+export function isCloudSyncEnabled() {
+  return resolveUserSyncEnabled(getCachedMeta(), getCachedUserDoc());
 }
 
 function persistAuthSession(user) {
@@ -139,6 +164,13 @@ export async function markDailyActiveOnce(user, forceLoginLog = false) {
       },
       { merge: true }
     );
+    if (email) {
+      setDoc(
+        doc(db, "registered_emails", email),
+        { email, uid: u.uid, app: "TetraPak Production Analytics", updatedAt: serverTimestamp() },
+        { merge: true }
+      ).catch(() => {});
+    }
     localStorage.setItem(pingKey, today);
 
     if (forceLoginLog || !alreadyToday) {
@@ -169,7 +201,15 @@ export async function loginUser(email, password) {
 
 export async function signUpUser(email, password) {
   if (!isOnline()) throw new Error("Sign Up করতে ইন্টারনেট সংযোগ বাধ্যতামূলক।");
-  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const cleanEmail = email.trim().toLowerCase();
+  const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+  try {
+    await setDoc(
+      doc(db, "registered_emails", cleanEmail),
+      { email: cleanEmail, uid: cred.user.uid, app: "TetraPak Production Analytics", createdAt: serverTimestamp() },
+      { merge: true }
+    );
+  } catch (_) {}
   await sendEmailVerification(cred.user);
   await signOut(auth);
   return cred.user;
@@ -208,9 +248,62 @@ export async function loginWithGoogle() {
   }
 }
 
+// শুধুমাত্র TetraPak Production Analytics-এ সাইনআপ করা ইমেইলে রিসেট লিংক যাবে
 export async function resetPassword(email) {
   if (!isOnline()) throw new Error("Password reset করতে ইন্টারনেট সংযোগ বাধ্যতামূলক।");
-  await sendPasswordResetEmail(auth, email.trim());
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes("@")) {
+    throw new Error("সঠিক রেজিস্টার্ড Gmail ঠিকানা লিখুন।");
+  }
+  try {
+    const regSnap = await getDoc(doc(db, "registered_emails", cleanEmail));
+    if (!regSnap.exists()) {
+      throw new Error("এই Gmail দিয়ে TetraPak Production Analytics অ্যাপে কোনো অ্যাকাউন্ট খোলা নেই।");
+    }
+  } catch (err) {
+    if (err && err.message && err.message.includes("TetraPak Production Analytics")) {
+      throw err;
+    }
+    // Firestore rule পারমিশন না থাকলে সরাসরি Firebase Auth-এ চেক করবে
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err) {
+    const code = err?.code || "";
+    if (code === "auth/user-not-found") {
+      throw new Error("এই Gmail দিয়ে TetraPak Production Analytics অ্যাপে কোনো অ্যাকাউন্ট খোলা নেই।");
+    }
+    throw err;
+  }
+}
+
+// Settings -> My Account থেকে পাসওয়ার্ড পরিবর্তন
+export async function changeUserPassword(oldPassword, newPassword) {
+  if (!isOnline()) throw new Error("পাসওয়ার্ড পরিবর্তন করতে ইন্টারনেট সংযোগ বাধ্যতামূলক।");
+  const user = auth.currentUser;
+  if (!user || !user.email) throw new Error("আগে আপনার অ্যাকাউন্টে Login করুন।");
+  if (!oldPassword || !newPassword) throw new Error("পুরোনো ও নতুন পাসওয়ার্ড সঠিকভাবে লিখুন।");
+  if (String(newPassword).length < 6) throw new Error("নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।");
+
+  try {
+    const cred = EmailAuthProvider.credential(user.email, oldPassword);
+    await reauthenticateWithCredential(user, cred);
+    await updatePassword(user, newPassword);
+    pushActivityLog("Password changed by " + user.email);
+    return true;
+  } catch (err) {
+    const code = err?.code || "";
+    if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
+      throw new Error("বর্তমান (Old) পাসওয়ার্ডটি সঠিক নয়।");
+    }
+    if (code === "auth/weak-password") {
+      throw new Error("নতুন পাসওয়ার্ডটি আরও শক্তিশালী দিন (কমপক্ষে ৬ অক্ষর)।");
+    }
+    if (code === "auth/requires-recent-login") {
+      throw new Error("নিরাপত্তার জন্য একবার Logout করে পুনরায় Login করে চেষ্টা করুন।");
+    }
+    throw err;
+  }
 }
 
 export async function logoutUser() {
@@ -222,6 +315,7 @@ export async function logoutUser() {
   }
   localStorage.removeItem("narSignedInUser_v2");
   localStorage.removeItem(PREMIUM_CACHE_KEY);
+  localStorage.removeItem(USER_DOC_CACHE_KEY);
   localStorage.removeItem("narUserFeatureEnts_v1");
   document.documentElement.classList.remove("nar-authed");
   document.body.classList.remove("admin-session");
@@ -250,8 +344,10 @@ export function subscribeUserAccess(user, callbacks = {}) {
     onSnapshot(
       doc(db, "users", user.uid),
       (snap) => {
+        const uData = snap.exists() ? snap.data() : {};
+        try { localStorage.setItem(USER_DOC_CACHE_KEY, JSON.stringify(uData)); } catch (_) {}
         if (typeof callbacks.onUserDoc === "function") {
-          callbacks.onUserDoc(snap.exists() ? snap.data() : {});
+          callbacks.onUserDoc(uData);
         }
       },
       () => {}
@@ -288,6 +384,86 @@ export function subscribeUserAccess(user, callbacks = {}) {
       try { fn(); } catch (_) {}
     });
   };
+}
+
+// ===== HYBRID ONLINE/OFFLINE REPORT SYNC & ADMIN PDF VIEWER =====
+export async function adminSetGlobalSync(enabled) {
+  return adminSaveAppConfig({ globalOnlineSync: Boolean(enabled) });
+}
+
+export async function adminSetUserSyncMode(uid, mode) {
+  if (!isOnline()) throw new Error("ইন্টারনেট সংযোগ ছাড়া সিংক মোড বদলানো যাবে না।");
+  if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin এটি পরিবর্তন করতে পারবে।");
+  const cleanMode = ["default", "online", "offline"].includes(String(mode)) ? String(mode) : "default";
+  await setDoc(
+    doc(db, "users", String(uid)),
+    { syncMode: cleanMode, updatedAt: serverTimestamp() },
+    { merge: true }
+  );
+  return cleanMode;
+}
+
+export async function syncUserReportToCloud(reportObj) {
+  const user = auth.currentUser;
+  if (!user || !isOnline() || !isCloudSyncEnabled()) return { synced: false, reason: "offline_mode" };
+  try {
+    const repId = String(reportObj?.id || reportObj?.reportId || ("rep_" + Date.now())).replace(/[\/#?[\]]+/g, "_");
+    await setDoc(
+      doc(db, "users", user.uid, "reports", repId),
+      {
+        ...reportObj,
+        id: repId,
+        uid: user.uid,
+        userEmail: (user.email || "").toLowerCase(),
+        syncedAtMs: Date.now(),
+        syncedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+    return { synced: true, id: repId };
+  } catch (err) {
+    return { synced: false, error: err?.message || "Sync failed" };
+  }
+}
+
+export async function deleteUserReportFromCloud(reportId) {
+  const user = auth.currentUser;
+  if (!user || !isOnline() || !isCloudSyncEnabled() || !reportId) return false;
+  try {
+    await deleteDoc(doc(db, "users", user.uid, "reports", String(reportId)));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function adminListUserReports(uid) {
+  if (!isOnline()) throw new Error("রিপোর্ট দেখতে ইন্টারনেট চালু রাখুন।");
+  if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin ইউজারের রিপোর্ট দেখতে পারবে।");
+  if (!uid) return [];
+  try {
+    const q = query(collection(db, "users", String(uid), "reports"), orderBy("syncedAtMs", "desc"), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  } catch (_) {
+    const snap = await getDocs(collection(db, "users", String(uid), "reports"));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => Number(b.syncedAtMs || 0) - Number(a.syncedAtMs || 0));
+  }
+}
+
+// ===== LIVE LEGAL DOCS (TERMS & PRIVACY: BN / EN) =====
+export async function adminSaveLegalContent({ termsBn, termsEn, privacyBn, privacyEn }) {
+  return adminSaveAppConfig({
+    legal: {
+      termsBn: String(termsBn || ""),
+      termsEn: String(termsEn || ""),
+      privacyBn: String(privacyBn || ""),
+      privacyEn: String(privacyEn || ""),
+      updatedAtMs: Date.now()
+    }
+  });
 }
 
 // ===== COUPONS (SINGLE-USE + ANYTIME ACTIVE / BLOCKED / EXPIRED) =====
@@ -718,14 +894,23 @@ const bridgeApi = {
   db,
   isOnline,
   isAdminUser,
+  resolveUserSyncEnabled,
+  isCloudSyncEnabled,
   markDailyActiveOnce,
   loginUser,
   signUpUser,
   loginWithGoogle,
   resetPassword,
+  changeUserPassword,
   logoutUser,
   subscribeRemoteMeta,
   subscribeUserAccess,
+  adminSetGlobalSync,
+  adminSetUserSyncMode,
+  syncUserReportToCloud,
+  deleteUserReportFromCloud,
+  adminListUserReports,
+  adminSaveLegalContent,
   redeemCoupon,
   getPremiumStatus,
   fetchRemoteMeta,
