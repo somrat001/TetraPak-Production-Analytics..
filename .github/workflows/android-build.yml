@@ -236,8 +236,8 @@ jobs:
               '    <style name="AppTheme.NoActionBarLaunch" parent="Theme.AppCompat.NoActionBar">\n'
               '        <item name="android:windowIsTranslucent">true</item>\n'
               '        <item name="android:windowBackground">@drawable/splash_bg</item>\n'
-              '        <item name="android:statusBarColor">#06265b</item>\n'
-              '        <item name="android:navigationBarColor">#06265b</item>\n'
+              '        <item name="android:statusBarColor">#06265b</item>'
+              '        <item name="android:navigationBarColor">#06265b</item>'
               '        <item name="android:windowSplashScreenBackground">@android:color/transparent</item>\n'
               '        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_v31_icon</item>\n'
               '    </style>\n'
@@ -768,53 +768,14 @@ jobs:
               print(f"Synced version {ver_name} to App Info & hid footer version.")
           PYEOF
 
-            - name: Configure Gradle Signing for Release APK
-        env:
-          NAR_STORE_PASSWORD: ${{ secrets.NAR_KEYSTORE_PASSWORD }}
-          NAR_KEY_ALIAS: ${{ secrets.NAR_KEY_ALIAS }}
-          NAR_KEY_PASSWORD: ${{ secrets.NAR_KEY_PASSWORD }}
-        run: |
-          python3 - <<'PYEOF'
-          import glob, re, sys
-          files = glob.glob("android/app/build.gradle*")
-          if not files:
-              sys.exit("build.gradle not found")
-          p = files[0]
-          s = open(p, encoding="utf-8").read()
-          block = (
-              "android {\n"
-              "    signingConfigs {\n"
-              "        release {\n"
-              "            storeFile file('nar-release.jks')\n"
-              "            storePassword System.getenv('NAR_STORE_PASSWORD')\n"
-              "            keyAlias System.getenv('NAR_KEY_ALIAS')\n"
-              "            keyPassword System.getenv('NAR_KEY_PASSWORD')\n"
-              "        }\n"
-              "    }\n"
-              "    buildTypes {\n"
-              "        release {\n"
-              "            signingConfig signingConfigs.release\n"
-              "        }\n"
-              "    }\n"
-          )
-          if "signingConfigs" not in s:
-              s = re.sub(r"android\s*\{", block, s, count=1)
-          open(p, "w", encoding="utf-8").write(s)
-          print("Patched", p)
-          PYEOF
-
-      - name: Build Signed Release APK
+      - name: Build Debug APK
         shell: bash
-        env:
-          NAR_STORE_PASSWORD: ${{ secrets.NAR_KEYSTORE_PASSWORD }}
-          NAR_KEY_ALIAS: ${{ secrets.NAR_KEY_ALIAS }}
-          NAR_KEY_PASSWORD: ${{ secrets.NAR_KEY_PASSWORD }}
         run: |
           chmod +x android/gradlew
           cd android
           SUCCESS=0
           for i in 1 2 3; do
-            if ./gradlew assembleRelease --no-daemon; then
+            if ./gradlew assembleDebug --no-daemon; then
               SUCCESS=1
               break
             fi
@@ -830,4 +791,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TetraPak-Production-Analytics-APK
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/debug/*.apk
