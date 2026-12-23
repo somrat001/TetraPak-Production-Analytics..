@@ -727,11 +727,19 @@ jobs:
           }
           EOF
 
-      - name: Set APK Version (1.2.0)
+      - name: Auto-Set APK Version & Hide Footer Version
         shell: bash
+        env:
+          RUN_NUM: ${{ github.run_number }}
         run: |
           python3 - <<'PYEOF'
-          import glob, re, sys
+          import glob, os, re, sys
+
+          run_num = int(os.environ.get("RUN_NUM", "1"))
+          ver_code = 12 + run_num
+          ver_name = f"1.3.{run_num}"
+
+          # 1. Android build.gradle-এ অটো versionCode ও versionName বসানো
           candidates = glob.glob("android/app/build.gradle*")
           if not candidates:
               print("ERROR: android/app/build.gradle not found")
@@ -739,13 +747,25 @@ jobs:
           path = candidates[0]
           with open(path, "r", encoding="utf-8") as f:
               src = f.read()
-          src2, c_code = re.subn(r'(versionCode\s*=?\s*)\d+', r'\g<1>12', src)
-          src3, c_name = re.subn(r'(versionName\s*=?\s*["\'])[^"\']*(["\'])', r'\g<1>1.2.0\g<2>', src2)
+          src, c_code = re.subn(r'(versionCode\s*=?\s*)\d+', rf'\g<1>{ver_code}', src)
+          src, c_name = re.subn(r'(versionName\s*=?\s*["\'])[^"\']*(["\'])', rf'\g<1>{ver_name}\g<2>', src)
           with open(path, "w", encoding="utf-8") as f:
-              f.write(src3)
-          print(f"Patched {path}: versionCode={c_code}, versionName={c_name}")
+              f.write(src)
+          print(f"Patched {path}: versionCode={ver_code}, versionName={ver_name}")
           if c_code == 0 or c_name == 0:
               sys.exit(1)
+
+          # 2. App Information & Updates-এ অটো ভার্সন এবং ফুটার থেকে ভার্সন হাইড করা
+          idx_path = "android/app/src/main/assets/public/index.html"
+          if os.path.isfile(idx_path):
+              with open(idx_path, "r", encoding="utf-8") as f:
+                  html = f.read()
+              html = re.sub(r'(<span\s+id="v23InstalledVersion">)[^<]*(</span>)', rf'\g<1>{ver_name}\g<2>', html)
+              html = re.sub(r'(<input\s+id="adminAppVersion"\s+value=")[^"]*(")', rf'\g<1>{ver_name}\g<2>', html)
+              html = re.sub(r'<br>\s*Version\s+[^<]*</footer>', '</footer>', html, flags=re.I)
+              with open(idx_path, "w", encoding="utf-8") as f:
+                  f.write(html)
+              print(f"Synced version {ver_name} to App Info & hid footer version.")
           PYEOF
 
       - name: Build Debug APK
