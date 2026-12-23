@@ -139,7 +139,6 @@ function persistAuthSession(user) {
   return userObj;
 }
 
-// Active স্ট্যাটাস দিনে সর্বোচ্চ ১ বার Write (কোটা সাশ্রয়ের জন্য)
 export async function markDailyActiveOnce(user, forceLoginLog = false) {
   const u = user || auth.currentUser;
   if (!u || !isOnline()) return false;
@@ -216,36 +215,7 @@ export async function signUpUser(email, password) {
 }
 
 export async function loginWithGoogle() {
-  if (!isOnline()) throw new Error("Google Sign-In করতে ইন্টারনেট সংযোগ বাধ্যতামূলক।");
-  if (isCapacitorNative()) {
-    const nativeAuth = window.Capacitor?.Plugins?.FirebaseAuthentication;
-    if (!nativeAuth || typeof nativeAuth.signInWithGoogle !== "function") {
-      throw new Error("Native Google Auth plugin লোড হয়নি। নতুন APK বিল্ড করুন।");
-    }
-    const result = await nativeAuth.signInWithGoogle();
-    const idToken = result?.credential?.idToken;
-    if (idToken) {
-      const credential = GoogleAuthProvider.credential(idToken);
-      const cred = await signInWithCredential(auth, credential);
-      persistAuthSession(cred.user);
-      await markDailyActiveOnce(cred.user, true);
-      return cred.user;
-    }
-    throw new Error("Google অ্যাকাউন্ট পাওয়া যায়নি।");
-  }
-  try {
-    const cred = await signInWithPopup(auth, googleProvider);
-    persistAuthSession(cred.user);
-    await markDailyActiveOnce(cred.user, true);
-    return cred.user;
-  } catch (err) {
-    const code = (err && err.code) || "";
-    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
-      await signInWithRedirect(auth, googleProvider);
-      return null;
-    }
-    throw err;
-  }
+  throw new Error("Maintenance Work On Going — মেইনটেইন্যান্স এর কাজ চলতেছে।");
 }
 
 // শুধুমাত্র TetraPak Production Analytics-এ সাইনআপ করা ইমেইলে রিসেট লিংক যাবে
@@ -264,7 +234,6 @@ export async function resetPassword(email) {
     if (err && err.message && err.message.includes("TetraPak Production Analytics")) {
       throw err;
     }
-    // Firestore rule পারমিশন না থাকলে সরাসরি Firebase Auth-এ চেক করবে
   }
   try {
     await sendPasswordResetEmail(auth, cleanEmail);
@@ -466,7 +435,72 @@ export async function adminSaveLegalContent({ termsBn, termsEn, privacyBn, priva
   });
 }
 
-// ===== COUPONS (SINGLE-USE + ANYTIME ACTIVE / BLOCKED / EXPIRED) =====
+// ===== SUPPORT COMPLAINTS (PERMANENT IN CLOUD FOR ADMIN) =====
+export async function submitSupportComplaintToCloud(complaintObj) {
+  const u = auth.currentUser;
+  if (!u || !isOnline()) return false;
+  try {
+    const cid = "cmp_" + Date.now();
+    await setDoc(doc(db, "support_complaints", cid), {
+      id: cid,
+      uid: u.uid,
+      email: (u.email || "").toLowerCase(),
+      name: String(complaintObj?.name || u.displayName || "User"),
+      userId: String(complaintObj?.userId || u.uid || ""),
+      message: String(complaintObj?.message || ""),
+      photo: String(complaintObj?.photo || "").slice(0, 650000),
+      time: complaintObj?.time || new Date().toLocaleString(),
+      status: "New",
+      createdAtMs: Date.now(),
+      createdAt: serverTimestamp()
+    });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function adminListSupportComplaints() {
+  if (!isOnline() || !isAdminUser(auth.currentUser)) return [];
+  try {
+    const snap = await getDocs(collection(db, "support_complaints"));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+  } catch (_) {
+    return [];
+  }
+}
+
+export async function adminUpdateSupportComplaint(id, status) {
+  if (!isOnline() || !isAdminUser(auth.currentUser)) return false;
+  await updateDoc(doc(db, "support_complaints", String(id)), { status: String(status || "Resolved"), updatedAt: serverTimestamp() });
+  return true;
+}
+
+export async function adminDeleteSupportComplaint(id) {
+  if (!isOnline() || !isAdminUser(auth.currentUser)) return false;
+  await deleteDoc(doc(db, "support_complaints", String(id)));
+  return true;
+}
+
+// ===== ADMIN FULL CLOUD HYDRATION (SURVIVES APP UPDATE & UNINSTALL) =====
+export async function adminHydrateAllData() {
+  if (!isOnline() || !isAdminUser(auth.currentUser)) return null;
+  const [meta, priv, users, coupons, trials, storages, logs, complaints] = await Promise.all([
+    fetchRemoteMeta().catch(() => null),
+    adminGetPrivateSettings().catch(() => null),
+    adminListUsers().catch(() => []),
+    adminListCoupons().catch(() => []),
+    adminListTrials().catch(() => []),
+    adminListStorages().catch(() => []),
+    adminListActivityLogs().catch(() => []),
+    adminListSupportComplaints().catch(() => [])
+  ]);
+  return { meta, priv, users, coupons, trials, storages, logs, complaints };
+}
+
+// ===== COUPONS =====
 export async function adminSaveCoupon(code, opts = {}) {
   if (!isOnline()) throw new Error("ইন্টারনেট সংযোগ ছাড়া কুপন তৈরি হবে না। নেট চালু করুন।");
   const user = auth.currentUser;
@@ -911,6 +945,11 @@ const bridgeApi = {
   deleteUserReportFromCloud,
   adminListUserReports,
   adminSaveLegalContent,
+  submitSupportComplaintToCloud,
+  adminListSupportComplaints,
+  adminUpdateSupportComplaint,
+  adminDeleteSupportComplaint,
+  adminHydrateAllData,
   redeemCoupon,
   getPremiumStatus,
   fetchRemoteMeta,
