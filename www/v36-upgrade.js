@@ -2912,3 +2912,184 @@
     setTimeout(initVersionPatch, 200);
   }
 })();
+/* === V36.4: Firebase Read-Saver & Duplicate/Deny Protection === */
+(function () {
+  "use strict";
+  if (window.__v36ReadSaverInit) return;
+  window.__v36ReadSaverInit = true;
+
+  const META_COOLDOWN_MS = 5 * 60 * 1000;   // 5 min cooldown (onSnapshot handles live updates)
+  const PREM_COOLDOWN_MS = 5 * 60 * 1000;   // 5 min cooldown
+  const ADMIN_COOLDOWN_MS = 5 * 60 * 1000;  // 5 min cooldown
+  const USERS_COOLDOWN_MS = 2 * 60 * 1000;  // 2 min cooldown (manual Refresh bypasses this)
+
+  let lastUid = null;
+  let lastMetaAt = 0, lastMetaVal = null, inflightMeta = null;
+  let lastPremAt = 0, lastPremVal = null, inflightPrem = null;
+  let lastAdminAt = 0, lastAdminVal = null, inflightAdmin = null;
+  let lastUsersAt = 0, lastUsersVal = null, inflightUsers = null;
+
+  function resetAllCaches() {
+    lastMetaAt = 0; lastMetaVal = null; inflightMeta = null;
+    lastPremAt = 0; lastPremVal = null; inflightPrem = null;
+    lastAdminAt = 0; lastAdminVal = null; inflightAdmin = null;
+    lastUsersAt = 0; lastUsersVal = null; inflightUsers = null;
+  }
+
+  function checkUidChanged(bridge) {
+    const cur = bridge?.auth?.currentUser?.uid || null;
+    if (cur !== lastUid) {
+      lastUid = cur;
+      lastPremAt = 0; lastPremVal = null; inflightPrem = null;
+      lastAdminAt = 0; lastAdminVal = null; inflightAdmin = null;
+      lastUsersAt = 0; lastUsersVal = null; inflightUsers = null;
+    }
+  }
+
+  function patchBridge() {
+    const bridge = window.NARFirebaseBridge;
+    if (!bridge || bridge.__v36ReadSaverApplied) return;
+    bridge.__v36ReadSaverApplied = true;
+
+    // 1. Throttle & deduplicate fetchRemoteMeta
+    if (typeof bridge.fetchRemoteMeta === "function") {
+      const origMeta = bridge.fetchRemoteMeta.bind(bridge);
+      bridge.fetchRemoteMeta = async function (force) {
+        const now = Date.now();
+        if (!force && lastMetaVal && now - lastMetaAt < META_COOLDOWN_MS) {
+          return lastMetaVal;
+        }
+        if (inflightMeta) return inflightMeta;
+        inflightMeta = origMeta().then((res) => {
+          if (res) { lastMetaVal = res; lastMetaAt = Date.now(); }
+          inflightMeta = null;
+          return res;
+        }).catch((err) => {
+          inflightMeta = null;
+          throw err;
+        });
+        return inflightMeta;
+      };
+    }
+
+    // 2. Throttle & deduplicate getPremiumStatus
+    if (typeof bridge.getPremiumStatus === "function") {
+      const origPrem = bridge.getPremiumStatus.bind(bridge);
+      bridge.getPremiumStatus = async function (force) {
+        checkUidChanged(bridge);
+        const now = Date.now();
+        if (force !== true && lastPremVal && now - lastPremAt < PREM_COOLDOWN_MS) {
+          return lastPremVal;
+        }
+        if (inflightPrem) return inflightPrem;
+        inflightPrem = origPrem.apply(this, arguments).then((res) => {
+          if (res) { lastPremVal = res; lastPremAt = Date.now(); }
+          inflightPrem = null;
+          return res;
+        }).catch((err) => {
+          inflightPrem = null;
+          throw err;
+        });
+        return inflightPrem;
+      };
+    }
+
+    // 3. Guard & throttle adminHydrateAllData (biggest read saver + stops non-admin Denies)
+    if (typeof bridge.adminHydrateAllData === "function") {
+      const origHydrate = bridge.adminHydrateAllData.bind(bridge);
+      bridge.adminHydrateAllData = async function (force) {
+        checkUidChanged(bridge);
+        const u = bridge.auth?.currentUser;
+        if (!u || (typeof bridge.isAdminUser === "function" && !bridge.isAdminUser(u))) {
+          return null;
+        }
+        const now = Date.now();
+        if (!force && lastAdminVal && now - lastAdminAt < ADMIN_COOLDOWN_MS) {
+          return lastAdminVal;
+        }
+        if (inflightAdmin) return inflightAdmin;
+        inflightAdmin = origHydrate().then((res) => {
+          if (res) {
+            lastAdminVal = res;
+            lastAdminAt = Date.now();
+            if (Array.isArray(res.users)) {
+              lastUsersVal = res.users;
+              lastUsersAt = Date.now();
+            }
+          }
+          inflightAdmin = null;
+          return res;
+        }).catch((err) => {
+          inflightAdmin = null;
+          throw err;
+        });
+        return inflightAdmin;
+      };
+    }
+
+    // 4. Guard & throttle adminListUsers (manual Refresh button resets cache)
+    if (typeof bridge.adminListUsers === "function") {
+      const origUsers = bridge.adminListUsers.bind(bridge);
+      bridge.adminListUsers = async function (force) {
+        checkUidChanged(bridge);
+        const u = bridge.auth?.currentUser;
+        if (!u || (typeof bridge.isAdminUser === "function" && !bridge.isAdminUser(u))) {
+          return [];
+        }
+        const now = Date.now();
+        if (!force && lastUsersVal && now - lastUsersAt < USERS_COOLDOWN_MS) {
+          return lastUsersVal;
+        }
+        if (inflightUsers) return inflightUsers;
+        inflightUsers = origUsers().then((res) => {
+          if (Array.isArray(res)) { lastUsersVal = res; lastUsersAt = Date.now(); }
+          inflightUsers = null;
+          return res;
+        }).catch((err) => {
+          inflightUsers = null;
+          throw err;
+        });
+        return inflightUsers;
+      };
+    }
+
+    // 5. Clear relevant cache automatically after admin saves or coupon changes
+    ["adminSaveAppConfig", "adminSetGlobalSync", "adminSaveLegalContent"].forEach((fn) => {
+      if (typeof bridge[fn] === "function") {
+        const orig = bridge[fn].bind(bridge);
+        bridge[fn] = async function () {
+          const r = await orig.apply(this, arguments);
+          lastMetaAt = 0;
+          return r;
+        };
+      }
+    });
+    ["redeemCoupon", "applyCoupon", "activateCoupon"].forEach((fn) => {
+      if (typeof bridge[fn] === "function") {
+        const orig = bridge[fn].bind(bridge);
+        bridge[fn] = async function () {
+          const r = await orig.apply(this, arguments);
+          lastPremAt = 0;
+          return r;
+        };
+      }
+    });
+
+    // Allow manual "Refresh Cloud Users" button to bypass cooldown immediately
+    document.addEventListener("click", (e) => {
+      if (e.target && e.target.closest("#v36RefreshCloudUsersBtn")) {
+        lastUsersAt = 0;
+      }
+    }, true);
+
+    window.addEventListener("nar-meta-updated", (e) => {
+      if (e?.detail) { lastMetaVal = e.detail; lastMetaAt = Date.now(); }
+    });
+    window.addEventListener("offline", resetAllCaches);
+  }
+
+  patchBridge();
+  window.addEventListener("nar-firebase-ready", patchBridge);
+  setTimeout(patchBridge, 300);
+  setTimeout(patchBridge, 1200);
+})();
