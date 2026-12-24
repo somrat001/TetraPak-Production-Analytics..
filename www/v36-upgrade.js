@@ -1,6 +1,7 @@
 /* ==========================================================================
-   TetraPak Production Analytics — V36 Master Upgrade Module
-   Includes: 18 Core Upgrades + Header Animation Controls + Time Icon Fix
+   TetraPak Production Analytics — V36.2 Master Upgrade Module
+   Includes: 18 Core Upgrades + Animation Controls + Time Icon Fix
+           + App Control URL Fix + PDF Photo Zoom + CIP Auto Layout + SavePW Fix
    ========================================================================== */
 (function () {
   "use strict";
@@ -11,6 +12,7 @@
   const META_CACHE_KEY = "nar_remote_meta_cache";
   const LEGAL_LANG_KEY = "narLegalLang_v36";
   const ANIM_SETTINGS_KEY = "narAnimSettings_v36";
+  const CIP_TIMES_DRAFT_KEY = "tpCipTimesDraft_v36";
 
   const PHOTO_ICON_SVG =
     '<svg class="v19-ico v19-ico-photo" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
@@ -158,6 +160,128 @@
         opacity: 1 !important;
       }
 
+      /* --- PRODUCTION PAGE: CIP START & CIP STOP PAIR CELL --- */
+      .v36-cip-time-cell {
+        min-width: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: flex-end !important;
+      }
+      .v36-cip-pair {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 6px !important;
+        width: 100% !important;
+      }
+      .v36-cip-field {
+        min-width: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+      }
+      html body #production .v36-cip-field label {
+        font-size: 10.5px !important;
+        padding: 3px 6px !important;
+        margin-bottom: 5px !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        max-width: 100% !important;
+      }
+      html body #production .v36-cip-field input[type="time"] {
+        width: 100% !important;
+        min-width: 0 !important;
+        padding: 9px 4px !important;
+        font-size: 12px !important;
+        box-sizing: border-box !important;
+      }
+
+      /* --- FULLSCREEN PDF PHOTO ZOOM LIGHTBOX --- */
+      #v36PhotoZoomModal {
+        position: fixed !important;
+        inset: 0 !important;
+        z-index: 200350 !important;
+        background: rgba(2, 10, 26, 0.96) !important;
+        backdrop-filter: blur(8px) !important;
+        display: flex !important;
+        flex-direction: column !important;
+      }
+      #v36PhotoZoomModal[hidden] { display: none !important; }
+      .v36-pz-bar {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 8px !important;
+        padding: max(12px, env(safe-area-inset-top, 10px)) 12px 10px !important;
+        background: linear-gradient(110deg, #06204e, #0a428f) !important;
+        border-bottom: 1.6px solid #2ef2a9 !important;
+        flex: 0 0 auto !important;
+      }
+      .v36-pz-controls {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 6px !important;
+      }
+      .v36-pz-btn {
+        min-width: 38px !important;
+        height: 36px !important;
+        padding: 0 11px !important;
+        border-radius: 9px !important;
+        border: 1.3px solid #38bdf8 !important;
+        background: rgba(8, 28, 66, 0.9) !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        font-size: 15px !important;
+        font-weight: 900 !important;
+        cursor: pointer !important;
+        touch-action: manipulation !important;
+      }
+      .v36-pz-val {
+        font-size: 12.5px !important;
+        min-width: 58px !important;
+      }
+      .v36-pz-close {
+        background: #b91c1c !important;
+        border-color: #fca5a5 !important;
+        font-size: 13px !important;
+        padding: 0 13px !important;
+      }
+      .v36-pz-stage {
+        flex: 1 1 auto !important;
+        overflow: auto !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 16px !important;
+        touch-action: pan-x pan-y !important;
+        -webkit-overflow-scrolling: touch !important;
+      }
+      .v36-pz-inner {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        min-width: 100%;
+        min-height: 100%;
+      }
+      #v36PhotoZoomImg {
+        display: block !important;
+        max-width: none !important;
+        max-height: none !important;
+        border-radius: 8px !important;
+        box-shadow: 0 10px 36px rgba(0, 0, 0, 0.65) !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        transition: width 0.12s ease !important;
+      }
+      .v36-pz-hint {
+        text-align: center !important;
+        padding: 7px 10px max(9px, env(safe-area-inset-bottom, 8px)) !important;
+        font-size: 11.5px !important;
+        font-weight: 700 !important;
+        color: #93c5fd !important;
+        background: #04122b !important;
+        border-top: 1px solid rgba(56, 189, 248, 0.25) !important;
+      }
+
       /* --- HEADER SETTING 3-TAB BAR & ANIMATION SWITCH PANEL --- */
       #headerSettingPage .tp-hdr-mode-tabs {
         display: grid !important;
@@ -192,10 +316,7 @@
         background: #f4f8fd;
         border-color: #b8cfee;
       }
-      .v36-anim-info {
-        min-width: 0;
-        flex: 1;
-      }
+      .v36-anim-info { min-width: 0; flex: 1; }
       .v36-anim-info b {
         display: block;
         font-size: 14px;
@@ -204,9 +325,7 @@
         margin-bottom: 3px;
       }
       body[data-theme="arctic"] .v36-anim-info b,
-      body[data-theme="champagne"] .v36-anim-info b {
-        color: #102a52 !important;
-      }
+      body[data-theme="champagne"] .v36-anim-info b { color: #102a52 !important; }
       .v36-anim-info small {
         display: block;
         font-size: 11.5px;
@@ -215,9 +334,7 @@
         font-weight: 600;
       }
       body[data-theme="arctic"] .v36-anim-info small,
-      body[data-theme="champagne"] .v36-anim-info small {
-        color: #466083 !important;
-      }
+      body[data-theme="champagne"] .v36-anim-info small { color: #466083 !important; }
       .v36-toggle {
         position: relative;
         display: inline-flex;
@@ -230,13 +347,7 @@
         border: 0 !important;
         box-shadow: none !important;
       }
-      .v36-toggle input {
-        position: absolute;
-        opacity: 0;
-        width: 1px;
-        height: 1px;
-        pointer-events: none;
-      }
+      .v36-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
       .v36-toggle-track {
         width: 50px;
         height: 28px;
@@ -263,9 +374,7 @@
         background: linear-gradient(120deg, #059669, #10b981);
         border-color: #6ee7b7;
       }
-      .v36-toggle input:checked + .v36-toggle-track::after {
-        transform: translateX(22px);
-      }
+      .v36-toggle input:checked + .v36-toggle-track::after { transform: translateX(22px); }
       .v36-anim-status-bar {
         padding: 9px 12px;
         border-radius: 10px;
@@ -278,7 +387,6 @@
       }
 
       /* --- ANIMATION KILL SWITCHES --- */
-      /* 1) Home Page Animation OFF: Stops ONLY Home 4 KPI cards & 2 Diagrams */
       body.v36-anim-home-off #home .dashboard-kpis,
       body.v36-anim-home-off #home .dashboard-kpis *,
       body.v36-anim-home-off #home .dashboard-kpis *::before,
@@ -291,8 +399,6 @@
         animation-play-state: paused !important;
         transition: none !important;
       }
-
-      /* 2) Others Animation OFF: Stops ALL animations EXCEPT Home 4 KPIs & 2 Diagrams */
       body.v36-anim-others-off header.tp-header,
       body.v36-anim-others-off header.tp-header *,
       body.v36-anim-others-off header.tp-header *::before,
@@ -331,8 +437,6 @@
         animation-play-state: paused !important;
         transition: none !important;
       }
-
-      /* 3) BOTH OFF: Guaranteed 100% zero animations anywhere */
       body.v36-anim-home-off.v36-anim-others-off *,
       body.v36-anim-home-off.v36-anim-others-off *::before,
       body.v36-anim-home-off.v36-anim-others-off *::after {
@@ -341,40 +445,41 @@
         transition: none !important;
       }
 
-      /* Sign Up T&C checkbox row (matches Welcome light card) */
+      /* Sign Up T&C checkbox row */
       .v36-tc-row{display:flex;align-items:flex-start;gap:9px;margin:2px 0 10px;padding:8px 10px;border-radius:11px;background:#f0f7ff;border:1.5px solid #bfd7f7;text-align:left;transition:border-color .2s}
       .v36-tc-row.v36-shake{animation:v36Shake .36s ease;border-color:#dc2626!important;background:#fff1f2!important}
       .v36-tc-row input[type="checkbox"]{width:19px!important;height:19px!important;min-width:19px!important;margin:1px 0 0!important;accent-color:#0a4bb8;cursor:pointer;flex:0 0 19px}
-      .v36-tc-label{font-size:12.5px!important;line-height:1.45!important;color:#0b2454!important;font-weight:700!important;margin:0!important;display:block!important;padding:0!important;background:transparent!important}
-      .v36-tc-link{background:transparent!important;border:0!important;padding:0!important;margin:0!important;color:#0b57d0!important;text-decoration:underline!important;font-weight:900!important;font-size:12.5px!important;cursor:pointer;display:inline!important}
+      .v36-tc-label{font-size:12.5px!important;line-height:1.45!important;color:#0b2454!important;-webkit-text-fill-color:#0b2454!important;font-weight:700!important;margin:0!important;display:block!important;padding:0!important;background:transparent!important}
+      .v36-tc-link{background:transparent!important;border:0!important;padding:0!important;margin:0!important;color:#0b57d0!important;-webkit-text-fill-color:#0b57d0!important;text-decoration:underline!important;font-weight:900!important;font-size:12.5px!important;cursor:pointer;display:inline!important}
       .v36-tc-err{margin:-6px 0 10px;font-size:12px;font-weight:800;color:#b91c1c;text-align:left;padding-left:4px}
       @keyframes v36Shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}50%{transform:translateX(6px)}75%{transform:translateX(-4px)}}
 
       /* Saved Accounts Autofill Dropdown on Login Email */
       .v36-email-anchor{position:relative}
       .v36-saved-dd{position:absolute;left:0;right:0;top:100%;margin-top:-10px;z-index:100080;background:#ffffff;border:1.8px solid #1d64d4;border-radius:12px;box-shadow:0 12px 28px rgba(4,24,68,.24);overflow:hidden;max-height:210px;overflow-y:auto}
-      .v36-saved-dd-head{padding:6px 11px;background:#edf5ff;color:#0a357d;font-size:11px;font-weight:800;border-bottom:1px solid #d0e2fb;display:flex;justify-content:space-between;align-items:center}
+      .v36-saved-dd-head{padding:6px 11px;background:#edf5ff;color:#0a357d!important;-webkit-text-fill-color:#0a357d!important;font-size:11px;font-weight:800;border-bottom:1px solid #d0e2fb;display:flex;justify-content:space-between;align-items:center}
       .v36-saved-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-bottom:1px solid #eef3fa;cursor:pointer;background:#fff;transition:background .12s}
       .v36-saved-item:last-child{border-bottom:0}
       .v36-saved-item:hover,.v36-saved-item:active{background:#f0f7ff}
       .v36-saved-main{min-width:0;flex:1;text-align:left}
-      .v36-saved-mail{display:block;font-size:13px;font-weight:800;color:#072052;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .v36-saved-dots{display:block;font-size:12px;letter-spacing:2px;color:#4a648a;font-weight:900;margin-top:1px}
-      .v36-saved-del{flex:0 0 26px;width:26px;height:26px;border-radius:7px;border:0;background:#fee2e2!important;color:#b91c1c!important;font-size:16px;font-weight:900;padding:0;line-height:1}
+      html body #welcomeGate .v36-saved-mail{display:block;font-size:13px;font-weight:800;color:#0a3d91!important;-webkit-text-fill-color:#0a3d91!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:1!important}
+      html body #welcomeGate .v36-saved-dots{display:block;font-size:12px;letter-spacing:2px;color:#334155!important;-webkit-text-fill-color:#334155!important;font-weight:900;margin-top:1px;opacity:1!important}
+      .v36-saved-del{flex:0 0 26px;width:26px;height:26px;border-radius:7px;border:0;background:#fee2e2!important;color:#b91c1c!important;-webkit-text-fill-color:#b91c1c!important;font-size:16px;font-weight:900;padding:0;line-height:1}
 
-      /* Save Password Prompt Modal */
-      #v36SavePwModal{position:fixed;inset:0;z-index:200150;background:rgba(3,12,32,.72);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;padding:16px}
-      #v36SavePwModal[hidden]{display:none!important}
-      .v36-savepw-box{width:min(380px,100%);background:#ffffff;color:#0b214f;border-radius:18px;padding:18px;border:2px solid #1976d2;box-shadow:0 18px 46px rgba(0,0,0,.4)}
-      .v36-savepw-box h3{margin:0 0 8px;font-size:16px;font-weight:900;color:#072a6b!important}
-      .v36-savepw-box p{margin:0 0 12px;font-size:13px;line-height:1.45;color:#2c436b!important;font-weight:600}
-      .v36-savepw-preview{padding:9px 12px;border-radius:10px;background:#f0f6ff;border:1px solid #c5dbf8;margin-bottom:13px}
-      .v36-savepw-preview b{display:block;font-size:13px;color:#08265e!important}
-      .v36-savepw-preview span{display:block;font-size:12px;letter-spacing:2px;color:#476187;font-weight:900}
-      .v36-savepw-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-      .v36-savepw-btns button{padding:11px;border-radius:10px;font-size:13px;font-weight:800;border:0}
-      .v36-btn-save{background:linear-gradient(100deg,#063288,#0a57c7)!important;color:#fff!important}
-      .v36-btn-no{background:#e7effa!important;color:#1b3661!important}
+      /* Save Password Prompt Modal (CRISP HIGH-CONTRAST GMAIL COLOR FIX) */
+      html body #v36SavePwModal{position:fixed!important;inset:0!important;z-index:200150!important;background:rgba(3,12,32,.76)!important;backdrop-filter:blur(5px)!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:16px!important}
+      html body #v36SavePwModal[hidden]{display:none!important}
+      html body #v36SavePwModal .v36-savepw-box{width:min(380px,100%)!important;background:#ffffff!important;color:#0b214f!important;border-radius:18px!important;padding:18px!important;border:2px solid #1976d2!important;box-shadow:0 18px 46px rgba(0,0,0,.45)!important}
+      html body #v36SavePwModal .v36-savepw-box h3{margin:0 0 8px!important;font-size:16px!important;font-weight:900!important;color:#072a6b!important;-webkit-text-fill-color:#072a6b!important;background:transparent!important;border:0!important;padding:0!important;box-shadow:none!important}
+      html body #v36SavePwModal .v36-savepw-box p{margin:0 0 12px!important;font-size:13px!important;line-height:1.45!important;color:#243b63!important;-webkit-text-fill-color:#243b63!important;font-weight:700!important}
+      html body #v36SavePwModal .v36-savepw-preview{padding:10px 12px!important;border-radius:11px!important;background:#e8f2ff!important;border:1.5px solid #93c5fd!important;margin-bottom:13px!important}
+      html body #v36SavePwModal #v36SpEmail,
+      html body #v36SavePwModal .v36-sp-email-val{display:block!important;font-size:14px!important;font-weight:900!important;color:#0a3d91!important;-webkit-text-fill-color:#0a3d91!important;background:transparent!important;border:0!important;padding:0!important;margin:0 0 3px!important;box-shadow:none!important;word-break:break-all!important;opacity:1!important}
+      html body #v36SavePwModal .v36-sp-dots{display:block!important;font-size:12.5px!important;letter-spacing:2.5px!important;color:#334155!important;-webkit-text-fill-color:#334155!important;font-weight:900!important;opacity:1!important}
+      html body #v36SavePwModal .v36-savepw-btns{display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important}
+      html body #v36SavePwModal .v36-savepw-btns button{padding:11px!important;border-radius:10px!important;font-size:13px!important;font-weight:800!important;border:0!important}
+      html body #v36SavePwModal .v36-btn-save{background:linear-gradient(100deg,#063288,#0a57c7)!important;color:#ffffff!important;-webkit-text-fill-color:#ffffff!important}
+      html body #v36SavePwModal .v36-btn-no{background:#e2ecf8!important;color:#1b3661!important;-webkit-text-fill-color:#1b3661!important}
 
       /* Fullscreen Terms & Privacy Modal */
       #v36LegalModal{position:fixed;inset:0;z-index:200200;background:#05142e;color:#f1f7ff;display:flex;flex-direction:column}
@@ -450,11 +555,9 @@
     const sizePanel = document.getElementById("tpHeaderSizePanel");
     if (!tabsWrap || !sizePanel) return;
 
-    // Update Settings home subtitle cleanly
     const hsOpt = document.querySelector('#settingsHome button[onclick*="headerSettingPage"] span:not(.chevron)');
     if (hsOpt) hsOpt.textContent = "Header Icon (12), Header Size & Animation Settings";
 
-    // Add 3rd tab: Animation
     const animTab = document.createElement("button");
     animTab.type = "button";
     animTab.id = "tpHdrTabAnim";
@@ -463,7 +566,6 @@
     animTab.onclick = () => window.switchHeaderSettingCategory("anim");
     tabsWrap.appendChild(animTab);
 
-    // Add Animation panel
     const animPanel = document.createElement("div");
     animPanel.id = "tpHeaderAnimPanel";
     animPanel.className = "v36-anim-panel";
@@ -505,34 +607,17 @@
       const cfg = readAnimSettings();
       homeCb.checked = cfg.home;
       othersCb.checked = cfg.others;
-      if (cfg.home && cfg.others) {
-        statusBar.textContent = "✨ All Animations ON (Default)";
-      } else if (cfg.home && !cfg.others) {
-        statusBar.textContent = "📊 Home Page (4 KPI + 2 Diagrams) Only — Others OFF";
-      } else if (!cfg.home && cfg.others) {
-        statusBar.textContent = "🎯 Others Animation ON — Home Page Animation OFF";
-      } else {
-        statusBar.textContent = "⚡ All Animations OFF — Maximum CPU & Battery Saver";
-      }
+      if (cfg.home && cfg.others) statusBar.textContent = "✨ All Animations ON (Default)";
+      else if (cfg.home && !cfg.others) statusBar.textContent = "📊 Home Page (4 KPI + 2 Diagrams) Only — Others OFF";
+      else if (!cfg.home && cfg.others) statusBar.textContent = "🎯 Others Animation ON — Home Page Animation OFF";
+      else statusBar.textContent = "⚡ All Animations OFF — Maximum CPU & Battery Saver";
       applyAnimSettings(cfg);
     }
 
-    homeCb.onchange = () => {
-      saveAnimSettings({ home: homeCb.checked, others: othersCb.checked });
-      syncAnimUI();
-    };
-    othersCb.onchange = () => {
-      saveAnimSettings({ home: homeCb.checked, others: othersCb.checked });
-      syncAnimUI();
-    };
-    document.getElementById("v36AnimAllOffBtn").onclick = () => {
-      saveAnimSettings({ home: false, others: false });
-      syncAnimUI();
-    };
-    document.getElementById("v36AnimAllOnBtn").onclick = () => {
-      saveAnimSettings({ home: true, others: true });
-      syncAnimUI();
-    };
+    homeCb.onchange = () => { saveAnimSettings({ home: homeCb.checked, others: othersCb.checked }); syncAnimUI(); };
+    othersCb.onchange = () => { saveAnimSettings({ home: homeCb.checked, others: othersCb.checked }); syncAnimUI(); };
+    document.getElementById("v36AnimAllOffBtn").onclick = () => { saveAnimSettings({ home: false, others: false }); syncAnimUI(); };
+    document.getElementById("v36AnimAllOnBtn").onclick = () => { saveAnimSettings({ home: true, others: true }); syncAnimUI(); };
 
     const origSwitch = window.switchHeaderSettingCategory;
     window.switchHeaderSettingCategory = function (cat) {
@@ -566,6 +651,222 @@
 
     syncAnimUI();
   }
+
+  /* ========================================================================
+     1C. PRODUCTION PAGE: CIP START/STOP + CIP INCLUDED MINUTE + COUNTER REORDER
+         Row 3: [CIP Start | CIP Stop]  |  [CIP Included Minute]
+         Row 4: [Old Counter]           |  [Counter (Current)]
+     ======================================================================== */
+  function calcTimeDiffMins(startStr, stopStr) {
+    if (!startStr || !stopStr) return null;
+    if (typeof window.mins === "function") return window.mins(startStr, stopStr);
+    const p1 = String(startStr).split(":").map(Number);
+    const p2 = String(stopStr).split(":").map(Number);
+    if (p1.length < 2 || p2.length < 2 || !p1.every(Number.isFinite) || !p2.every(Number.isFinite)) return null;
+    let d = p2[0] * 60 + p2[1] - (p1[0] * 60 + p1[1]);
+    if (d < 0) d += 1440;
+    return Math.max(0, d);
+  }
+
+  function patchProductionCipAndGrid() {
+    const cipInput = document.getElementById("cipMinutes");
+    const oldInput = document.getElementById("oldCounter");
+    const curInput = document.getElementById("counter");
+    if (!cipInput || !oldInput || !curInput || document.getElementById("v36CipTimeCell")) return;
+
+    const grid = cipInput.closest(".grid");
+    const cipCell = cipInput.closest("div");
+    const oldCell = oldInput.closest("div");
+    const curCell = curInput.closest("div");
+    const speedWrap = document.getElementById("speedWrap");
+    if (!grid || !cipCell || !oldCell || !curCell) return;
+
+    // Rename CIP label cleanly
+    const cipLabel = cipCell.querySelector("label");
+    if (cipLabel) cipLabel.textContent = "CIP Included Minute";
+
+    // Create side-by-side CIP Start & CIP Stop cell
+    const cipTimeCell = document.createElement("div");
+    cipTimeCell.id = "v36CipTimeCell";
+    cipTimeCell.className = "v36-cip-time-cell";
+    cipTimeCell.innerHTML =
+      '<div class="v36-cip-pair">' +
+      '  <div class="v36-cip-field">' +
+      '    <label for="v36CipStart">CIP Start</label>' +
+      '    <input id="v36CipStart" type="time">' +
+      "  </div>" +
+      '  <div class="v36-cip-field">' +
+      '    <label for="v36CipStop">CIP Stop</label>' +
+      '    <input id="v36CipStop" type="time">' +
+      "  </div>" +
+      "</div>";
+
+    // Reorder cells cleanly:
+    // Row 3 Left: CIP Start & CIP Stop | Row 3 Right: CIP Included Minute
+    // Row 4 Left: Old Counter          | Row 4 Right: Counter (Current)
+    // Row 5 (Dual speed only): Machine Speed
+    grid.insertBefore(cipTimeCell, cipCell);
+    grid.appendChild(oldCell);
+    grid.appendChild(curCell);
+    if (speedWrap) grid.appendChild(speedWrap);
+
+    const startEl = document.getElementById("v36CipStart");
+    const stopEl = document.getElementById("v36CipStop");
+
+    function saveCipDraft() {
+      try {
+        localStorage.setItem(CIP_TIMES_DRAFT_KEY, JSON.stringify({
+          start: startEl.value || "",
+          stop: stopEl.value || ""
+        }));
+      } catch (_) {}
+    }
+
+    function onCipTimeChange() {
+      saveCipDraft();
+      const s = (startEl.value || "").trim();
+      const e = (stopEl.value || "").trim();
+      if (s && e) {
+        const diff = calcTimeDiffMins(s, e);
+        if (diff !== null) {
+          cipInput.value = String(diff);
+          cipInput.dispatchEvent(new Event("input", { bubbles: true }));
+          if (typeof window.calculate === "function") window.calculate();
+          if (typeof window.saveProductionDraft === "function") window.saveProductionDraft();
+        }
+      } else if (!s && !e) {
+        cipInput.value = "0";
+        cipInput.dispatchEvent(new Event("input", { bubbles: true }));
+        if (typeof window.calculate === "function") window.calculate();
+        if (typeof window.saveProductionDraft === "function") window.saveProductionDraft();
+      }
+    }
+
+    startEl.addEventListener("input", onCipTimeChange);
+    startEl.addEventListener("change", onCipTimeChange);
+    stopEl.addEventListener("input", onCipTimeChange);
+    stopEl.addEventListener("change", onCipTimeChange);
+
+    // Restore saved CIP start/stop draft
+    try {
+      const saved = JSON.parse(localStorage.getItem(CIP_TIMES_DRAFT_KEY) || "null");
+      if (saved && typeof saved === "object") {
+        if (saved.start) startEl.value = saved.start;
+        if (saved.stop) stopEl.value = saved.stop;
+        if (saved.start && saved.stop) {
+          const d = calcTimeDiffMins(saved.start, saved.stop);
+          if (d !== null) cipInput.value = String(d);
+        }
+      }
+    } catch (_) {}
+
+    // Clear CIP Start & Stop when Reset is clicked
+    const origReset = window.resetForm;
+    if (typeof origReset === "function" && !origReset.__v36CipResetWrapped) {
+      const wrappedReset = function () {
+        if (startEl) startEl.value = "";
+        if (stopEl) stopEl.value = "";
+        try { localStorage.removeItem(CIP_TIMES_DRAFT_KEY); } catch (_) {}
+        return origReset.apply(this, arguments);
+      };
+      wrappedReset.__v36CipResetWrapped = true;
+      window.resetForm = wrappedReset;
+    }
+  }
+
+  /* ========================================================================
+     1D. FULLSCREEN PDF PHOTO ZOOM LIGHTBOX (BUTTONS + PINCH + DOUBLE-TAP)
+     ======================================================================== */
+  let pzScale = 1;
+  let pzBaseWidth = 320;
+
+  function ensurePhotoZoomModal() {
+    if (document.getElementById("v36PhotoZoomModal")) return;
+    const m = document.createElement("div");
+    m.id = "v36PhotoZoomModal";
+    m.hidden = true;
+    m.setAttribute("role", "dialog");
+    m.setAttribute("aria-modal", "true");
+    m.innerHTML =
+      '<div class="v36-pz-bar">' +
+      '  <div class="v36-pz-controls">' +
+      '    <button type="button" class="v36-pz-btn" id="v36PzOut" aria-label="Zoom out">−</button>' +
+      '    <button type="button" class="v36-pz-btn v36-pz-val" id="v36PzReset" aria-label="Reset zoom">100%</button>' +
+      '    <button type="button" class="v36-pz-btn" id="v36PzIn" aria-label="Zoom in">+</button>' +
+      "  </div>" +
+      '  <button type="button" class="v36-pz-btn v36-pz-close" id="v36PzClose">✕ Close</button>' +
+      "</div>" +
+      '<div class="v36-pz-stage" id="v36PzStage">' +
+      '  <div class="v36-pz-inner"><img id="v36PhotoZoomImg" alt="Zoomed photo"></div>' +
+      "</div>" +
+      '<div class="v36-pz-hint">Pinch, Double-Tap অথবা + / − বাটন দিয়ে Zoom In / Out করুন</div>';
+    document.body.appendChild(m);
+
+    const img = document.getElementById("v36PhotoZoomImg");
+    const stage = document.getElementById("v36PzStage");
+    const valBtn = document.getElementById("v36PzReset");
+
+    function applyZoom(nextScale) {
+      pzScale = Math.max(0.5, Math.min(4.5, Number(nextScale) || 1));
+      img.style.width = Math.round(pzBaseWidth * pzScale) + "px";
+      img.style.height = "auto";
+      valBtn.textContent = Math.round(pzScale * 100) + "%";
+    }
+
+    document.getElementById("v36PzOut").onclick = () => applyZoom(pzScale - 0.35);
+    document.getElementById("v36PzIn").onclick = () => applyZoom(pzScale + 0.35);
+    valBtn.onclick = () => applyZoom(1);
+    document.getElementById("v36PzClose").onclick = () => { m.hidden = true; };
+
+    // Double-tap zoom toggle
+    let lastTap = 0;
+    img.addEventListener("touchend", (e) => {
+      if (e.touches.length > 0) return;
+      const now = Date.now();
+      if (now - lastTap < 280) {
+        e.preventDefault();
+        applyZoom(pzScale > 1.3 ? 1 : 2.2);
+      }
+      lastTap = now;
+    });
+    img.addEventListener("dblclick", () => applyZoom(pzScale > 1.3 ? 1 : 2.2));
+
+    // Two-finger pinch-to-zoom
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    stage.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        pinchStartDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        pinchStartScale = pzScale;
+      }
+    }, { passive: true });
+    stage.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 10) {
+        e.preventDefault();
+        const curDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        applyZoom(pinchStartScale * (curDist / pinchStartDist));
+      }
+    }, { passive: false });
+
+    window.__v36SetPhotoZoom = applyZoom;
+  }
+
+  window.v36OpenPhotoZoom = function (src) {
+    if (!src) return;
+    ensurePhotoZoomModal();
+    const m = document.getElementById("v36PhotoZoomModal");
+    const img = document.getElementById("v36PhotoZoomImg");
+    pzBaseWidth = Math.max(240, Math.min(window.innerWidth - 36, 560));
+    img.src = src;
+    m.hidden = false;
+    if (typeof window.__v36SetPhotoZoom === "function") window.__v36SetPhotoZoom(1);
+  };
 
   /* ========================================================================
      2. SAVED CREDENTIALS (AUTO-FILL DROPDOWN & SAVE PASSWORD PROMPT)
@@ -621,7 +922,7 @@
       '<div class="v36-savepw-box">' +
       "<h3>🔑 Save Password?</h3>" +
       "<p>পরের বার লগইন করার সময় জিমেইল বক্সে ক্লিক করলেই যেন অটো-ফিল হয়, তার জন্য পাসওয়ার্ড সেভ করে রাখবেন?</p>" +
-      '<div class="v36-savepw-preview"><b id="v36SpEmail"></b><span>••••••••</span></div>' +
+      '<div class="v36-savepw-preview"><div id="v36SpEmail" class="v36-sp-email-val"></div><span class="v36-sp-dots">••••••••</span></div>' +
       '<div class="v36-savepw-btns">' +
       '<button type="button" class="v36-btn-no" id="v36SpNo">Not Now</button>' +
       '<button type="button" class="v36-btn-save" id="v36SpYes">Save Password</button>' +
@@ -646,7 +947,11 @@
     ensureSavePwModal();
     pendingSaveCred = { email: clean, password };
     const emEl = document.getElementById("v36SpEmail");
-    if (emEl) emEl.textContent = clean;
+    if (emEl) {
+      emEl.textContent = clean;
+      emEl.style.setProperty("color", "#0a3d91", "important");
+      emEl.style.setProperty("-webkit-text-fill-color", "#0a3d91", "important");
+    }
     document.getElementById("v36SavePwModal").hidden = false;
   }
 
@@ -789,9 +1094,8 @@
     const isTerms = legalState.type === "terms";
 
     const backBtn = document.getElementById("v36LegalBackBtn");
-    if (backBtn) {
-      backBtn.textContent = legalState.source === "signup" ? "← Back to Sign Up" : "← Back to Settings";
-    }
+    if (backBtn) backBtn.textContent = legalState.source === "signup" ? "← Back to Sign Up" : "← Back to Settings";
+
     const bnBtn = document.getElementById("v36LangBn");
     const enBtn = document.getElementById("v36LangEn");
     if (bnBtn) bnBtn.classList.toggle("active", isBn);
@@ -1465,7 +1769,7 @@
   }
 
   /* ========================================================================
-     10. PDF VIEWER: MULTIPLE "+ ADD NOTE" + PHOTOS (PRODUCTION PHOTOS ICON)
+     10. PDF VIEWER: MULTIPLE "+ ADD NOTE" + PHOTOS (TAP TO ZOOM IN/OUT)
          + EXTRA STOP TIME (+05 min) + ANDROID PRINT SUPPORT
      ======================================================================== */
   function dataUrlToBlob(dataUrl) {
@@ -1526,7 +1830,9 @@
         const photos = await window.readPhotos(r.photoIds);
         if (photos.length) {
           photosMarkup = (
-            await Promise.all(photos.map(async (p) => '<img src="' + (await window.savedPhotoDataURL(p)) + '" alt="Photo">'))
+            await Promise.all(photos.map(async (p) =>
+              '<img class="zoomable-img" onclick="openZoom(this.src)" src="' + (await window.savedPhotoDataURL(p)) + '" alt="Photo">'
+            ))
           ).join("");
         }
       }
@@ -1554,10 +1860,12 @@
             if (Array.isArray(n.photoIds) && n.photoIds.length && typeof window.readPhotos === "function") {
               const phs = await window.readPhotos(n.photoIds);
               nImgs = (
-                await Promise.all(phs.map(async (p) => '<img src="' + (await window.savedPhotoDataURL(p)) + '" alt="Note photo">'))
+                await Promise.all(phs.map(async (p) =>
+                  '<img class="zoomable-img" onclick="openZoom(this.src)" src="' + (await window.savedPhotoDataURL(p)) + '" alt="Note photo">'
+                ))
               ).join("");
             } else if (Array.isArray(n.photoDataUrls) && n.photoDataUrls.length) {
-              nImgs = n.photoDataUrls.map((u) => '<img src="' + u + '" alt="Note photo">').join("");
+              nImgs = n.photoDataUrls.map((u) => '<img class="zoomable-img" onclick="openZoom(this.src)" src="' + u + '" alt="Note photo">').join("");
             }
           } catch (_) {}
           const delBtn = metaRef
@@ -1568,13 +1876,18 @@
             '<div class="pdf-note-item">' +
             '<div class="pdf-note-head"><b>Note #' + (ni + 1) + " • " + esc(n.time || "") + "</b>" + delBtn + "</div>" +
             (n.text ? '<div class="pdf-note-text">' + esc(n.text).replace(/\n/g, "<br>") + "</div>" : "") +
-            (nImgs ? '<div class="report-photos">' + nImgs + "</div>" : "") +
+            (nImgs ? '<div class="report-photos">' + nImgs + '</div><div class="v36-no-print zoom-tip">🔍 ছবিতে ট্যাপ করে Zoom In / Out করুন</div>' : "") +
             "</div>"
           );
         })
       );
       notesHtml = "<h3>Additional Notes</h3>" + renderedNotes.join("");
     }
+
+    const zoomScript =
+      "<script>" +
+      "function openZoom(src){try{if(window.parent&&typeof window.parent.v36OpenPhotoZoom==='function'){window.parent.v36OpenPhotoZoom(src);}}catch(e){}}" +
+      "<\/script>";
 
     const addNoteSection = metaRef
       ? '<div class="v36-no-print pdf-add-note-wrap">' +
@@ -1596,7 +1909,7 @@
         "var _pickedDataUrls=[];" +
         "function togglePdfNoteBox(force){var b=document.getElementById('pdfNoteBox');var show=typeof force==='boolean'?force:b.hidden;b.hidden=!show;if(show){setTimeout(function(){var ta=document.getElementById('pdfNoteText');if(ta){ta.focus();ta.scrollIntoView({behavior:'smooth',block:'center'});}},120);}}" +
         "function handlePdfPhotoPick(e){var files=Array.from(e.target.files||[]);if(!files.length)return;files.forEach(function(f){var fr=new FileReader();fr.onload=function(){_pickedDataUrls.push(fr.result);renderPicked();};fr.readAsDataURL(f);});}" +
-        "function renderPicked(){var h=document.getElementById('pdfNotePreview');h.innerHTML=_pickedDataUrls.map(function(u,i){return '<div class=\"thumb\"><img src=\"'+u+'\"><button type=\"button\" onclick=\"rmPick('+i+')\">×</button></div>';}).join('');}" +
+        "function renderPicked(){var h=document.getElementById('pdfNotePreview');h.innerHTML=_pickedDataUrls.map(function(u,i){return '<div class=\"thumb\"><img onclick=\"openZoom(this.src)\" src=\"'+u+'\"><button type=\"button\" onclick=\"rmPick('+i+')\">×</button></div>';}).join('');}" +
         "function rmPick(i){_pickedDataUrls.splice(i,1);renderPicked();}" +
         "function submitPdfNote(){var txt=(document.getElementById('pdfNoteText').value||'').trim();if(!txt&&!_pickedDataUrls.length){alert('নোট লিখুন অথবা ছবি যুক্ত করুন।');return;}window.parent.v36SavePdfNote('" +
         esc(metaRef.storeKey) + "'," + metaRef.index + ",txt,_pickedDataUrls,'" + esc(docTitlePrefix || "Production Report") + "');}" +
@@ -1614,7 +1927,8 @@
       ".summary th{width:22%;background:#eef3f8}.summary td{width:28%;font-weight:700}" +
       ".reason-5col th{background:#eef3f8;font-weight:800;text-align:center}.reason-5col td{text-align:center}.reason-5col td:last-child{text-align:left}" +
       ".report-photos{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}" +
-      ".report-photos img{max-width:100%;width:auto;max-height:220px;height:auto;object-fit:contain;border:1px solid #ccd6e2;border-radius:8px}" +
+      ".report-photos img{max-width:100%;width:auto;max-height:220px;height:auto;object-fit:contain;border:1.5px solid #93c5fd;border-radius:8px;cursor:zoom-in}" +
+      ".zoom-tip{font-size:11px;color:#0369a1;font-weight:700;margin-top:2px}" +
       ".loss td:first-child{width:70%}.loss td:last-child{text-align:right;font-weight:800}" +
       ".report-head{margin-bottom:14px}.report-line{font-size:15px;font-weight:800;color:#12365d;margin-top:5px}" +
       ".pdf-note-item{border:1px solid #b6c8dc;background:#f8fbff;border-radius:10px;padding:10px 12px;margin:8px 0}" +
@@ -1630,7 +1944,7 @@
       ".pdf-photo-btn svg{width:24px;height:24px}" +
       ".pdf-photo-strip{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}" +
       ".pdf-photo-strip .thumb{position:relative;width:62px;height:62px;border-radius:8px;overflow:hidden;border:1px solid #94a3b8}" +
-      ".pdf-photo-strip .thumb img{width:100%;height:100%;object-fit:cover}" +
+      ".pdf-photo-strip .thumb img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}" +
       ".pdf-photo-strip .thumb button{position:absolute;top:2px;right:2px;width:18px;height:18px;border:0;border-radius:50%;background:#b91c1c;color:#fff;font-size:12px;line-height:1}" +
       ".pdf-note-actions{display:flex;gap:8px;margin-top:10px}" +
       ".pdf-save-btn{background:#059669;color:#fff;border:0;border-radius:9px;padding:9px 16px;font-weight:800;cursor:pointer}" +
@@ -1647,6 +1961,7 @@
       summaryHtml +
       notesHtml +
       "<p>Developed by Ziaul Kabir<br>© The NAR Technologies</p>" +
+      zoomScript +
       addNoteSection +
       "</body></html>";
 
@@ -1781,7 +2096,8 @@
         '<div class="v36-formula-card">' +
         "<h4><span>Production Entry — সাধারণ ফর্মুলা</span></h4>" +
         "<ul>" +
-        "<li><b>Production Minute:</b> max(0, (Stop Time − Start Time) − CIP Minutes)</li>" +
+        "<li><b>CIP Included Minute:</b> CIP Stop − CIP Start (অটোমেটিক বসে, ম্যানুয়ালিও দেওয়া যায়)</li>" +
+        "<li><b>Production Minute:</b> max(0, (Stop Time − Start Time) − CIP Included Minute)</li>" +
         "<li><b>Cartons:</b> floor((Current Counter − Old Counter) ÷ Carton Size)</li>" +
         "<li><b>Packet Count:</b> Cartons × Carton Size</li>" +
         "<li><b>Total Counter:</b> Packet Count + Old Counter</li>" +
@@ -2109,8 +2425,37 @@
   };
 
   /* ========================================================================
-     13. PERMANENT ADMIN PERSISTENCE + REAL-TIME onSnapshot SYNC
+     13. PERMANENT ADMIN PERSISTENCE + REAL-TIME onSnapshot + APP CONTROL FIX
      ======================================================================== */
+  function readSavedAppControl() {
+    let ctrl = {}, meta = {};
+    try { ctrl = JSON.parse(localStorage.getItem("narAppControl_v2") || "{}") || {}; } catch (_) {}
+    try { meta = JSON.parse(localStorage.getItem(META_CACHE_KEY) || "{}") || {}; } catch (_) {}
+    const mCtrl = (meta.appControl && typeof meta.appControl === "object") ? meta.appControl : {};
+    return {
+      version: ctrl.version || meta.latestVersion || meta.appVersion || mCtrl.version || "1.2.0",
+      maintenance: ctrl.maintenance || meta.maintenance || mCtrl.maintenance || "off",
+      maintReason: ctrl.maintReason ?? meta.maintReason ?? mCtrl.maintReason ?? "",
+      maintDuration: ctrl.maintDuration ?? meta.maintDuration ?? mCtrl.maintDuration ?? "",
+      updateUrl: (ctrl.updateUrl || ctrl.apkUrl || meta.updateUrl || meta.apkUrl || meta.downloadUrl || mCtrl.updateUrl || "").trim(),
+      notice: ctrl.notice ?? meta.updateNotice ?? meta.notice ?? mCtrl.notice ?? ""
+    };
+  }
+
+  function fillAppControlInputs() {
+    const c = readSavedAppControl();
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && document.activeElement !== el) el.value = val;
+    };
+    setVal("adminAppVersion", c.version);
+    setVal("adminMaintenance", c.maintenance);
+    setVal("adminMaintReason", c.maintReason);
+    setVal("adminMaintDuration", c.maintDuration);
+    setVal("adminUpdateUrl", c.updateUrl);
+    setVal("adminUpdateNotice", c.notice);
+  }
+
   function applyRemoteMetaRealtime(meta) {
     if (!meta || typeof meta !== "object") return;
     try { localStorage.setItem(META_CACHE_KEY, JSON.stringify(meta)); } catch (_) {}
@@ -2131,6 +2476,7 @@
       try { localStorage.setItem("narAnnouncements_v2", JSON.stringify(meta.announcements)); } catch (_) {}
     }
 
+    fillAppControlInputs();
     if (typeof window.updateQuotaBanner === "function") window.updateQuotaBanner();
     if (typeof window.__v36SyncAdminCardsFromMeta === "function") window.__v36SyncAdminCardsFromMeta(meta);
     if (!document.getElementById("v36LegalModal")?.hidden) renderV36LegalContent();
@@ -2190,6 +2536,7 @@
         }))));
       }
       if (typeof window.renderAdminPanel === "function") window.renderAdminPanel();
+      fillAppControlInputs();
       renderV36CloudUsers(data.users);
     } catch (_) {}
   }
@@ -2215,11 +2562,6 @@
       const v = localStorage.getItem("narWelcomePageEnabled_v1") || "on";
       window.NARFirebaseBridge?.adminSaveAppConfig?.({ welcomeEnabled: v }).catch(() => {});
     });
-    wrap("saveAppControl", () => {
-      const appControl = JSON.parse(localStorage.getItem("narAppControl_v2") || "{}");
-      const freeDailyLimit = Number(localStorage.getItem("narFreeDailyLimit_v1") || 2);
-      window.NARFirebaseBridge?.adminSaveAppConfig?.({ appControl, freeDailyLimit }).catch(() => {});
-    });
     wrap("v24SaveFreeDailyLimit", () => {
       const freeDailyLimit = Number(localStorage.getItem("narFreeDailyLimit_v1") || 2);
       window.NARFirebaseBridge?.adminSaveAppConfig?.({ freeDailyLimit }).catch(() => {});
@@ -2242,6 +2584,100 @@
       const list = JSON.parse(localStorage.getItem("narSupportComplaints_v1") || "[]");
       if (list[0]) window.NARFirebaseBridge?.submitSupportComplaintToCloud?.(list[0]).catch(() => {});
     });
+
+    // Permanent App Control & APK Download URL Save + Update Sync
+    window.saveAppControl = async function () {
+      const version = (document.getElementById("adminAppVersion")?.value || "1.2.0").trim();
+      const maintenance = (document.getElementById("adminMaintenance")?.value || "off").trim();
+      const maintReason = (document.getElementById("adminMaintReason")?.value || "").trim();
+      const maintDuration = (document.getElementById("adminMaintDuration")?.value || "").trim();
+      const updateUrl = (document.getElementById("adminUpdateUrl")?.value || "").trim();
+      const notice = (document.getElementById("adminUpdateNotice")?.value || "").trim();
+      const limEl = document.getElementById("adminFreeDailyLimit");
+      const freeDailyLimit = limEl ? Math.max(0, Math.floor(Number(limEl.value) || 0)) : Number(localStorage.getItem("narFreeDailyLimit_v1") || 2);
+
+      if (updateUrl && !/^https?:\/\//i.test(updateUrl)) {
+        alert("সঠিক লিংক দিন (https:// দিয়ে শুরু হতে হবে)।");
+        return;
+      }
+
+      const appControl = {
+        version,
+        latestVersion: version,
+        appVersion: version,
+        maintenance,
+        maintReason,
+        maintDuration,
+        updateUrl,
+        apkUrl: updateUrl,
+        downloadUrl: updateUrl,
+        notice,
+        updateNotice: notice,
+        updatedAtMs: Date.now()
+      };
+
+      try {
+        localStorage.setItem("narAppControl_v2", JSON.stringify(appControl));
+        localStorage.setItem("narFreeDailyLimit_v1", String(freeDailyLimit));
+        const prevMeta = JSON.parse(localStorage.getItem(META_CACHE_KEY) || "{}") || {};
+        localStorage.setItem(META_CACHE_KEY, JSON.stringify({
+          ...prevMeta,
+          version, latestVersion: version, appVersion: version,
+          maintenance, maintReason, maintDuration,
+          updateUrl, apkUrl: updateUrl, downloadUrl: updateUrl,
+          notice, updateNotice: notice, freeDailyLimit, appControl
+        }));
+      } catch (_) {}
+
+      const bridge = window.NARFirebaseBridge;
+      let cloudMsg = "";
+      if (bridge && typeof bridge.adminSaveAppConfig === "function") {
+        try {
+          await bridge.adminSaveAppConfig({
+            version, latestVersion: version, appVersion: version,
+            maintenance, maintReason, maintDuration,
+            updateUrl, apkUrl: updateUrl, downloadUrl: updateUrl,
+            notice, updateNotice: notice, freeDailyLimit, appControl
+          });
+          cloudMsg = "\n(Firebase Cloud-এও স্থায়ীভাবে সেভ হয়েছে ✓)";
+        } catch (err) {
+          cloudMsg = "\n(সতর্কতা: লোকালি সেভ হয়েছে, কিন্তু Cloud সেভ হয়নি: " + (err?.message || "Offline/Permission") + ")";
+        }
+      }
+
+      if (typeof window.adminLog === "function") window.adminLog("App control updated");
+      if (typeof window.updateQuotaBanner === "function") window.updateQuotaBanner();
+      fillAppControlInputs();
+      alert("App Control ও নতুন APK লিংক সেভ হয়েছে!" + cloudMsg);
+    };
+
+    window.narTriggerAppUpdate = function () {
+      const c = readSavedAppControl();
+      const url = c.updateUrl;
+      if (!url || !/^https?:\/\//i.test(url)) {
+        alert("কোনো আপডেট লিংক সেট করা নেই। Admin Panel → 12. App Control থেকে লিংক সেভ করুন।");
+        return false;
+      }
+      if (/\.apk(\?|#|$)/i.test(url) && typeof window.narStartInAppApkUpdate === "function") {
+        return window.narStartInAppApkUpdate(url, c.version || "1.2.0");
+      }
+      if (window.AndroidFileBridge && typeof window.AndroidFileBridge.openUrl === "function") {
+        return window.AndroidFileBridge.openUrl(url);
+      }
+      window.open(url, "_blank", "noopener");
+      return true;
+    };
+
+    const origRenderAdmin = window.renderAdminPanel;
+    if (typeof origRenderAdmin === "function" && !origRenderAdmin.__v36UrlWrapped) {
+      const wrappedAdmin = function () {
+        const res = origRenderAdmin.apply(this, arguments);
+        setTimeout(fillAppControlInputs, 30);
+        return res;
+      };
+      wrappedAdmin.__v36UrlWrapped = true;
+      window.renderAdminPanel = wrappedAdmin;
+    }
 
     const origSaveRep = window.saveReport;
     if (typeof origSaveRep === "function" && !origSaveRep.__v36SyncWrapped) {
@@ -2332,6 +2768,9 @@
   function patchHardwareBack() {
     const origBack = window.narHandleHardwareBack;
     window.narHandleHardwareBack = function () {
+      const pzModal = document.getElementById("v36PhotoZoomModal");
+      if (pzModal && !pzModal.hidden) { pzModal.hidden = true; return; }
+
       const legalModal = document.getElementById("v36LegalModal");
       if (legalModal && !legalModal.hidden) { closeV36Legal(); return; }
 
@@ -2356,6 +2795,7 @@
     injectStyles();
     applyAnimSettings();
     patchHeaderAnimationSetting();
+    patchProductionCipAndGrid();
     patchWelcomePage();
     patchSettingsPage();
     patchCalculator();
@@ -2367,6 +2807,7 @@
     injectAdminExtraCards();
     hookAdminPersistenceToCloud();
     patchHardwareBack();
+    fillAppControlInputs();
 
     if (typeof window.calculate === "function") window.calculate();
     if (typeof window.renderHistory === "function") window.renderHistory();
@@ -2379,5 +2820,95 @@
     document.addEventListener("DOMContentLoaded", () => setTimeout(initV36, 80));
   } else {
     setTimeout(initV36, 80);
+  }
+})();
+/* === V36.3: Set Installed App Version to 1.3.2 & Sync Update Box === */
+(function () {
+  "use strict";
+  const INSTALLED_VER = "1.3.2";
+  const CTRL_KEY = "narAppControl_v2";
+  const META_KEY = "nar_remote_meta_cache";
+
+  window.NAR_APP_VERSION = INSTALLED_VER;
+  window.V23_APP_VERSION = INSTALLED_VER;
+
+  function compareVer(a, b) {
+    const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const x = pa[i] || 0;
+      const y = pb[i] || 0;
+      if (x > y) return 1;
+      if (x < y) return -1;
+    }
+    return 0;
+  }
+
+  function getRemoteControl() {
+    let ctrl = {}, meta = {};
+    try { ctrl = JSON.parse(localStorage.getItem(CTRL_KEY) || "{}") || {}; } catch (_) {}
+    try { meta = JSON.parse(localStorage.getItem(META_KEY) || "{}") || {}; } catch (_) {}
+    const mCtrl = (meta.appControl && typeof meta.appControl === "object") ? meta.appControl : {};
+    return {
+      version: String(meta.latestVersion || meta.appVersion || mCtrl.version || ctrl.version || INSTALLED_VER).trim(),
+      notice: String(meta.updateNotice ?? meta.notice ?? mCtrl.notice ?? ctrl.notice ?? "").trim(),
+      updateUrl: String(meta.updateUrl || meta.apkUrl || meta.downloadUrl || mCtrl.updateUrl || ctrl.updateUrl || "").trim()
+    };
+  }
+
+  function applyVersionUI() {
+    const verEl = document.getElementById("v23InstalledVersion");
+    if (verEl) verEl.textContent = INSTALLED_VER;
+
+    document.querySelectorAll("footer").forEach((ft) => {
+      if (/Version\s+[0-9.]+/i.test(ft.innerHTML)) {
+        ft.innerHTML = ft.innerHTML.replace(/Version\s+[0-9.]+/gi, "Version " + INSTALLED_VER);
+      }
+    });
+
+    const box = document.getElementById("v23AppUpdateBox");
+    if (!box) return;
+    const remote = getRemoteControl();
+    const hasNewer = compareVer(remote.version, INSTALLED_VER) > 0;
+    box.hidden = !hasNewer;
+
+    if (hasNewer) {
+      const badge = document.getElementById("v23UpdateVerBadge");
+      if (badge) badge.textContent = "New Version Available: v" + remote.version;
+      const notes = document.getElementById("v23UpdateNotes");
+      if (notes) {
+        notes.textContent = remote.notice;
+        notes.hidden = !remote.notice;
+      }
+    }
+  }
+
+  function initVersionPatch() {
+    applyVersionUI();
+    setTimeout(applyVersionUI, 600);
+    setTimeout(applyVersionUI, 1800);
+
+    const origOpenSetting = window.openSettingPage;
+    if (typeof origOpenSetting === "function" && !origOpenSetting.__v36VerWrapped) {
+      const wrapped = function (pageId) {
+        const res = origOpenSetting.apply(this, arguments);
+        if (pageId === "appInfoPage") setTimeout(applyVersionUI, 40);
+        return res;
+      };
+      wrapped.__v36VerWrapped = true;
+      window.openSettingPage = wrapped;
+    }
+
+    window.addEventListener("nar-meta-updated", () => {
+      applyVersionUI();
+      setTimeout(applyVersionUI, 120);
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => setTimeout(initVersionPatch, 200));
+  } else {
+    setTimeout(initVersionPatch, 200);
   }
 })();
