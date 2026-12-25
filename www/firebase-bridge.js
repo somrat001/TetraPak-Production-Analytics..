@@ -9,15 +9,14 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential,
   updatePassword,
-  signInWithCredential,
-  signInWithPopup,
-  signInWithRedirect,
   getRedirectResult,
   sendPasswordResetEmail,
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {
   getFirestore,
+  enableNetwork,
+  disableNetwork,
   doc,
   getDoc,
   setDoc,
@@ -25,7 +24,6 @@ import {
   deleteDoc,
   collection,
   getDocs,
-  onSnapshot,
   query,
   orderBy,
   limit,
@@ -53,6 +51,63 @@ googleProvider.setCustomParameters({ prompt: "select_account" });
 const PREMIUM_CACHE_KEY = "nar_premium_status_v1";
 const META_CACHE_KEY = "nar_remote_meta_cache";
 const USER_DOC_CACHE_KEY = "nar_user_doc_cache_v1";
+
+// ===== ON-DEMAND FIRESTORE CONNECTION MANAGER (0 IDLE CONNECTIONS) =====
+let activeOps = 0;
+let disconnectTimer = null;
+let firestoreConnected = false;
+
+export async function connectFirestore() {
+  if (disconnectTimer) {
+    clearTimeout(disconnectTimer);
+    disconnectTimer = null;
+  }
+  if (!firestoreConnected) {
+    try {
+      await enableNetwork(db);
+      firestoreConnected = true;
+    } catch (_) {}
+  }
+}
+
+export function scheduleDisconnect(delayMs = 3000) {
+  if (disconnectTimer) clearTimeout(disconnectTimer);
+  disconnectTimer = setTimeout(async () => {
+    if (activeOps > 0) return;
+    try {
+      await disableNetwork(db);
+      firestoreConnected = false;
+    } catch (_) {}
+  }, delayMs);
+}
+
+export async function disconnectFirestoreNow() {
+  if (disconnectTimer) {
+    clearTimeout(disconnectTimer);
+    disconnectTimer = null;
+  }
+  if (activeOps > 0) return;
+  try {
+    await disableNetwork(db);
+    firestoreConnected = false;
+  } catch (_) {}
+}
+
+async function withFirestore(fn, disconnectDelayMs = 3000) {
+  activeOps++;
+  try {
+    await connectFirestore();
+    return await fn();
+  } finally {
+    activeOps = Math.max(0, activeOps - 1);
+    if (activeOps === 0) {
+      scheduleDisconnect(disconnectDelayMs);
+    }
+  }
+}
+
+// Start disconnected by default so Home/Production pages have 0 active connections
+disableNetwork(db).catch(() => {});
 
 export function isOnline() {
   return typeof navigator !== "undefined" ? navigator.onLine !== false : true;
@@ -84,17 +139,13 @@ function getCachedUserDoc() {
   try { return JSON.parse(localStorage.getItem(USER_DOC_CACHE_KEY) || "null") || {}; } catch (_) { return {}; }
 }
 
-export function resolveUserSyncEnabled(metaConfig, userDoc) {
-  const meta = metaConfig || getCachedMeta();
-  const uDoc = userDoc || getCachedUserDoc();
-  const mode = String(uDoc?.syncMode || "default").toLowerCase();
-  if (mode === "online") return true;
-  if (mode === "offline") return false;
-  return Boolean(meta?.globalOnlineSync === true);
+// Cloud report sync disabled per user preference (local-only reports = 0 writes)
+export function resolveUserSyncEnabled() {
+  return false;
 }
 
 export function isCloudSyncEnabled() {
-  return resolveUserSyncEnabled(getCachedMeta(), getCachedUserDoc());
+  return false;
 }
 
 function persistAuthSession(user) {
@@ -147,43 +198,45 @@ export async function markDailyActiveOnce(user, forceLoginLog = false) {
   const alreadyToday = localStorage.getItem(pingKey) === today;
   if (alreadyToday && !forceLoginLog) return false;
 
-  try {
-    const email = (u.email || "").trim().toLowerCase();
-    const displayName = u.displayName || (email ? email.split("@")[0] : "User");
-    await setDoc(
-      doc(db, "users", u.uid),
-      {
-        uid: u.uid,
-        email,
-        displayName,
-        role: isAdminUser(u) ? "Admin" : "User",
-        lastActiveDate: today,
-        lastActiveMs: Date.now(),
-        lastSeenAt: serverTimestamp()
-      },
-      { merge: true }
-    );
-    if (email) {
-      setDoc(
-        doc(db, "registered_emails", email),
-        { email, uid: u.uid, app: "TetraPak Production Analytics", updatedAt: serverTimestamp() },
+  return withFirestore(async () => {
+    try {
+      const email = (u.email || "").trim().toLowerCase();
+      const displayName = u.displayName || (email ? email.split("@")[0] : "User");
+      await setDoc(
+        doc(db, "users", u.uid),
+        {
+          uid: u.uid,
+          email,
+          displayName,
+          role: isAdminUser(u) ? "Admin" : "User",
+          lastActiveDate: today,
+          lastActiveMs: Date.now(),
+          lastSeenAt: serverTimestamp()
+        },
         { merge: true }
-      ).catch(() => {});
-    }
-    localStorage.setItem(pingKey, today);
+      );
+      if (email) {
+        await setDoc(
+          doc(db, "registered_emails", email),
+          { email, uid: u.uid, app: "TetraPak Production Analytics", updatedAt: serverTimestamp() },
+          { merge: true }
+        ).catch(() => {});
+      }
+      localStorage.setItem(pingKey, today);
 
-    if (forceLoginLog || !alreadyToday) {
-      await setDoc(doc(collection(db, "activity_logs")), {
-        action: (forceLoginLog ? (isAdminUser(u) ? "Admin Login: " : "User Login: ") : "Daily Active: ") + email,
-        actorEmail: email,
-        createdAtMs: Date.now(),
-        createdAt: serverTimestamp()
-      });
+      if (forceLoginLog) {
+        await setDoc(doc(collection(db, "activity_logs")), {
+          action: (isAdminUser(u) ? "Admin Login: " : "User Login: ") + email,
+          actorEmail: email,
+          createdAtMs: Date.now(),
+          createdAt: serverTimestamp()
+        });
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
-    return true;
-  } catch (_) {
-    return false;
-  }
+  });
 }
 
 export async function loginUser(email, password) {
@@ -195,6 +248,8 @@ export async function loginUser(email, password) {
   }
   persistAuthSession(cred.user);
   await markDailyActiveOnce(cred.user, true);
+  await fetchRemoteMeta().catch(() => null);
+  scheduleDisconnect(1500);
   return cred.user;
 }
 
@@ -202,13 +257,15 @@ export async function signUpUser(email, password) {
   if (!isOnline()) throw new Error("Sign Up করতে ইন্টারনেট সংযোগ বাধ্যতামূলক।");
   const cleanEmail = email.trim().toLowerCase();
   const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-  try {
-    await setDoc(
-      doc(db, "registered_emails", cleanEmail),
-      { email: cleanEmail, uid: cred.user.uid, app: "TetraPak Production Analytics", createdAt: serverTimestamp() },
-      { merge: true }
-    );
-  } catch (_) {}
+  await withFirestore(async () => {
+    try {
+      await setDoc(
+        doc(db, "registered_emails", cleanEmail),
+        { email: cleanEmail, uid: cred.user.uid, app: "TetraPak Production Analytics", createdAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch (_) {}
+  });
   await sendEmailVerification(cred.user);
   await signOut(auth);
   return cred.user;
@@ -218,23 +275,24 @@ export async function loginWithGoogle() {
   throw new Error("Maintenance Work On Going — মেইনটেইন্যান্স এর কাজ চলতেছে।");
 }
 
-// শুধুমাত্র TetraPak Production Analytics-এ সাইনআপ করা ইমেইলে রিসেট লিংক যাবে
 export async function resetPassword(email) {
   if (!isOnline()) throw new Error("Password reset করতে ইন্টারনেট সংযোগ বাধ্যতামূলক।");
   const cleanEmail = String(email || "").trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes("@")) {
     throw new Error("সঠিক রেজিস্টার্ড Gmail ঠিকানা লিখুন।");
   }
-  try {
-    const regSnap = await getDoc(doc(db, "registered_emails", cleanEmail));
-    if (!regSnap.exists()) {
-      throw new Error("এই Gmail দিয়ে TetraPak Production Analytics অ্যাপে কোনো অ্যাকাউন্ট খোলা নেই।");
+  await withFirestore(async () => {
+    try {
+      const regSnap = await getDoc(doc(db, "registered_emails", cleanEmail));
+      if (!regSnap.exists()) {
+        throw new Error("এই Gmail দিয়ে TetraPak Production Analytics অ্যাপে কোনো অ্যাকাউন্ট খোলা নেই।");
+      }
+    } catch (err) {
+      if (err && err.message && err.message.includes("TetraPak Production Analytics")) {
+        throw err;
+      }
     }
-  } catch (err) {
-    if (err && err.message && err.message.includes("TetraPak Production Analytics")) {
-      throw err;
-    }
-  }
+  });
   try {
     await sendPasswordResetEmail(auth, cleanEmail);
   } catch (err) {
@@ -246,7 +304,6 @@ export async function resetPassword(email) {
   }
 }
 
-// Settings -> My Account থেকে পাসওয়ার্ড পরিবর্তন
 export async function changeUserPassword(oldPassword, newPassword) {
   if (!isOnline()) throw new Error("পাসওয়ার্ড পরিবর্তন করতে ইন্টারনেট সংযোগ বাধ্যতামূলক।");
   const user = auth.currentUser;
@@ -258,7 +315,7 @@ export async function changeUserPassword(oldPassword, newPassword) {
     const cred = EmailAuthProvider.credential(user.email, oldPassword);
     await reauthenticateWithCredential(user, cred);
     await updatePassword(user, newPassword);
-    pushActivityLog("Password changed by " + user.email);
+    await pushActivityLog("Password changed by " + user.email);
     return true;
   } catch (err) {
     const code = err?.code || "";
@@ -282,6 +339,7 @@ export async function logoutUser() {
   if (isOnline()) {
     try { await signOut(auth); } catch (_) {}
   }
+  await disconnectFirestoreNow();
   localStorage.removeItem("narSignedInUser_v2");
   localStorage.removeItem(PREMIUM_CACHE_KEY);
   localStorage.removeItem(USER_DOC_CACHE_KEY);
@@ -290,72 +348,60 @@ export async function logoutUser() {
   document.body.classList.remove("admin-session");
 }
 
-// ===== REAL-TIME LISTENERS (onSnapshot) =====
+// ===== ON-DEMAND REPLACEMENT FOR OLD REAL-TIME LISTENERS (NO onSnapshot) =====
+let metaSubscribers = [];
+let startupMetaChecked = false;
+
 export function subscribeRemoteMeta(callback) {
-  return onSnapshot(
-    doc(db, "app_meta", "config"),
-    (snap) => {
-      if (!snap.exists()) return;
-      const data = snap.data();
-      try { localStorage.setItem(META_CACHE_KEY, JSON.stringify(data)); } catch (_) {}
-      callback(data);
-    },
-    () => {}
-  );
-}
-
-export function subscribeUserAccess(user, callbacks = {}) {
-  const unsubs = [];
-  if (!user || !user.uid) return () => {};
-  const emailLower = (user.email || "").trim().toLowerCase();
-
-  unsubs.push(
-    onSnapshot(
-      doc(db, "users", user.uid),
-      (snap) => {
-        const uData = snap.exists() ? snap.data() : {};
-        try { localStorage.setItem(USER_DOC_CACHE_KEY, JSON.stringify(uData)); } catch (_) {}
-        if (typeof callbacks.onUserDoc === "function") {
-          callbacks.onUserDoc(uData);
-        }
-      },
-      () => {}
-    )
-  );
-
-  if (emailLower) {
-    unsubs.push(
-      onSnapshot(
-        doc(db, "trials", emailLower),
-        (snap) => {
-          if (typeof callbacks.onTrialDoc === "function") {
-            callbacks.onTrialDoc(snap.exists() ? snap.data() : null);
-          }
-        },
-        () => {}
-      )
-    );
-    unsubs.push(
-      onSnapshot(
-        doc(db, "storages", emailLower),
-        (snap) => {
-          if (typeof callbacks.onStorageDoc === "function") {
-            callbacks.onStorageDoc(snap.exists() ? snap.data() : null);
-          }
-        },
-        () => {}
-      )
-    );
+  if (typeof callback === "function") {
+    metaSubscribers.push(callback);
+    const cached = getCachedMeta();
+    if (cached && Object.keys(cached).length) {
+      try { callback(cached); } catch (_) {}
+    }
   }
-
+  if (!startupMetaChecked && isOnline()) {
+    startupMetaChecked = true;
+    fetchRemoteMeta()
+      .then((data) => {
+        if (data) {
+          metaSubscribers.forEach((cb) => { try { cb(data); } catch (_) {} });
+        }
+      })
+      .catch(() => {});
+  }
   return () => {
-    unsubs.forEach((fn) => {
-      try { fn(); } catch (_) {}
-    });
+    metaSubscribers = metaSubscribers.filter((cb) => cb !== callback);
   };
 }
 
-// ===== HYBRID ONLINE/OFFLINE REPORT SYNC & ADMIN PDF VIEWER =====
+// No continuous background listeners for user/trial/storage
+export function subscribeUserAccess(user, callbacks = {}) {
+  const cachedDoc = getCachedUserDoc();
+  if (cachedDoc && Object.keys(cachedDoc).length && typeof callbacks.onUserDoc === "function") {
+    try { callbacks.onUserDoc(cachedDoc); } catch (_) {}
+  }
+  return () => {};
+}
+
+// Re-check admin updates (1 read) when internet comes back online, then disconnect
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    setTimeout(() => {
+      if (!isOnline()) return;
+      fetchRemoteMeta()
+        .then((data) => {
+          if (data) {
+            metaSubscribers.forEach((cb) => { try { cb(data); } catch (_) {} });
+            window.dispatchEvent(new CustomEvent("nar-meta-updated", { detail: data }));
+          }
+        })
+        .catch(() => {});
+    }, 1200);
+  });
+}
+
+// ===== REPORT SYNC (DISABLED / LOCAL-ONLY) =====
 export async function adminSetGlobalSync(enabled) {
   return adminSaveAppConfig({ globalOnlineSync: Boolean(enabled) });
 }
@@ -364,65 +410,43 @@ export async function adminSetUserSyncMode(uid, mode) {
   if (!isOnline()) throw new Error("ইন্টারনেট সংযোগ ছাড়া সিংক মোড বদলানো যাবে না।");
   if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin এটি পরিবর্তন করতে পারবে।");
   const cleanMode = ["default", "online", "offline"].includes(String(mode)) ? String(mode) : "default";
-  await setDoc(
-    doc(db, "users", String(uid)),
-    { syncMode: cleanMode, updatedAt: serverTimestamp() },
-    { merge: true }
-  );
-  return cleanMode;
-}
-
-export async function syncUserReportToCloud(reportObj) {
-  const user = auth.currentUser;
-  if (!user || !isOnline() || !isCloudSyncEnabled()) return { synced: false, reason: "offline_mode" };
-  try {
-    const repId = String(reportObj?.id || reportObj?.reportId || ("rep_" + Date.now())).replace(/[\/#?[\]]+/g, "_");
+  return withFirestore(async () => {
     await setDoc(
-      doc(db, "users", user.uid, "reports", repId),
-      {
-        ...reportObj,
-        id: repId,
-        uid: user.uid,
-        userEmail: (user.email || "").toLowerCase(),
-        syncedAtMs: Date.now(),
-        syncedAt: serverTimestamp()
-      },
+      doc(db, "users", String(uid)),
+      { syncMode: cleanMode, updatedAt: serverTimestamp() },
       { merge: true }
     );
-    return { synced: true, id: repId };
-  } catch (err) {
-    return { synced: false, error: err?.message || "Sync failed" };
-  }
+    return cleanMode;
+  });
 }
 
-export async function deleteUserReportFromCloud(reportId) {
-  const user = auth.currentUser;
-  if (!user || !isOnline() || !isCloudSyncEnabled() || !reportId) return false;
-  try {
-    await deleteDoc(doc(db, "users", user.uid, "reports", String(reportId)));
-    return true;
-  } catch (_) {
-    return false;
-  }
+export async function syncUserReportToCloud() {
+  return { synced: false, reason: "local_only_mode" };
+}
+
+export async function deleteUserReportFromCloud() {
+  return false;
 }
 
 export async function adminListUserReports(uid) {
   if (!isOnline()) throw new Error("রিপোর্ট দেখতে ইন্টারনেট চালু রাখুন।");
   if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin ইউজারের রিপোর্ট দেখতে পারবে।");
   if (!uid) return [];
-  try {
-    const q = query(collection(db, "users", String(uid), "reports"), orderBy("syncedAtMs", "desc"), limit(100));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (_) {
-    const snap = await getDocs(collection(db, "users", String(uid), "reports"));
-    return snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => Number(b.syncedAtMs || 0) - Number(a.syncedAtMs || 0));
-  }
+  return withFirestore(async () => {
+    try {
+      const q = query(collection(db, "users", String(uid), "reports"), orderBy("syncedAtMs", "desc"), limit(100));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (_) {
+      const snap = await getDocs(collection(db, "users", String(uid), "reports"));
+      return snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => Number(b.syncedAtMs || 0) - Number(a.syncedAtMs || 0));
+    }
+  });
 }
 
-// ===== LIVE LEGAL DOCS (TERMS & PRIVACY: BN / EN) =====
+// ===== LIVE LEGAL DOCS =====
 export async function adminSaveLegalContent({ termsBn, termsEn, privacyBn, privacyEn }) {
   return adminSaveAppConfig({
     legal: {
@@ -435,69 +459,79 @@ export async function adminSaveLegalContent({ termsBn, termsEn, privacyBn, priva
   });
 }
 
-// ===== SUPPORT COMPLAINTS (PERMANENT IN CLOUD FOR ADMIN) =====
+// ===== SUPPORT COMPLAINTS =====
 export async function submitSupportComplaintToCloud(complaintObj) {
   const u = auth.currentUser;
   if (!u || !isOnline()) return false;
-  try {
-    const cid = "cmp_" + Date.now();
-    await setDoc(doc(db, "support_complaints", cid), {
-      id: cid,
-      uid: u.uid,
-      email: (u.email || "").toLowerCase(),
-      name: String(complaintObj?.name || u.displayName || "User"),
-      userId: String(complaintObj?.userId || u.uid || ""),
-      message: String(complaintObj?.message || ""),
-      photo: String(complaintObj?.photo || "").slice(0, 650000),
-      time: complaintObj?.time || new Date().toLocaleString(),
-      status: "New",
-      createdAtMs: Date.now(),
-      createdAt: serverTimestamp()
-    });
-    return true;
-  } catch (_) {
-    return false;
-  }
+  return withFirestore(async () => {
+    try {
+      const cid = "cmp_" + Date.now();
+      await setDoc(doc(db, "support_complaints", cid), {
+        id: cid,
+        uid: u.uid,
+        email: (u.email || "").toLowerCase(),
+        name: String(complaintObj?.name || u.displayName || "User"),
+        userId: String(complaintObj?.userId || u.uid || ""),
+        message: String(complaintObj?.message || ""),
+        photo: String(complaintObj?.photo || "").slice(0, 650000),
+        time: complaintObj?.time || new Date().toLocaleString(),
+        status: "New",
+        createdAtMs: Date.now(),
+        createdAt: serverTimestamp()
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  });
 }
 
 export async function adminListSupportComplaints() {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return [];
-  try {
-    const snap = await getDocs(collection(db, "support_complaints"));
-    return snap.docs
-      .map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
-  } catch (_) {
-    return [];
-  }
+  return withFirestore(async () => {
+    try {
+      const snap = await getDocs(collection(db, "support_complaints"));
+      return snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+    } catch (_) {
+      return [];
+    }
+  });
 }
 
 export async function adminUpdateSupportComplaint(id, status) {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return false;
-  await updateDoc(doc(db, "support_complaints", String(id)), { status: String(status || "Resolved"), updatedAt: serverTimestamp() });
-  return true;
+  return withFirestore(async () => {
+    await updateDoc(doc(db, "support_complaints", String(id)), { status: String(status || "Resolved"), updatedAt: serverTimestamp() });
+    return true;
+  });
 }
 
 export async function adminDeleteSupportComplaint(id) {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return false;
-  await deleteDoc(doc(db, "support_complaints", String(id)));
-  return true;
+  return withFirestore(async () => {
+    await deleteDoc(doc(db, "support_complaints", String(id)));
+    return true;
+  });
 }
 
-// ===== ADMIN FULL CLOUD HYDRATION (SURVIVES APP UPDATE & UNINSTALL) =====
+// ===== ADMIN FULL CLOUD HYDRATION (ONLY ON EXPLICIT REFRESH) =====
 export async function adminHydrateAllData() {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return null;
-  const [meta, priv, users, coupons, trials, storages, logs, complaints] = await Promise.all([
-    fetchRemoteMeta().catch(() => null),
-    adminGetPrivateSettings().catch(() => null),
-    adminListUsers().catch(() => []),
-    adminListCoupons().catch(() => []),
-    adminListTrials().catch(() => []),
-    adminListStorages().catch(() => []),
-    adminListActivityLogs().catch(() => []),
-    adminListSupportComplaints().catch(() => [])
-  ]);
-  return { meta, priv, users, coupons, trials, storages, logs, complaints };
+  return withFirestore(async () => {
+    const [meta, priv, users, coupons, trials, storages, logs, complaints] = await Promise.all([
+      fetchRemoteMeta().catch(() => null),
+      adminGetPrivateSettings().catch(() => null),
+      adminListUsers().catch(() => []),
+      adminListCoupons().catch(() => []),
+      adminListTrials().catch(() => []),
+      adminListStorages().catch(() => []),
+      adminListActivityLogs().catch(() => []),
+      adminListSupportComplaints().catch(() => [])
+    ]);
+    return { meta, priv, users, coupons, trials, storages, logs, complaints };
+  }, 4000);
 }
 
 // ===== COUPONS =====
@@ -509,42 +543,46 @@ export async function adminSaveCoupon(code, opts = {}) {
   const cleanCode = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
   if (cleanCode.length < 4) throw new Error("কুপন কোড কমপক্ষে ৪ অক্ষরের হতে হবে।");
 
-  const isUnlimited = Boolean(opts.unlimitedDays || opts.unlimited);
-  const validDays = isUnlimited ? 0 : Math.max(1, parseInt(opts.days, 10) || 30);
-  const ref = doc(db, "coupons", cleanCode);
-  const existing = await getDoc(ref);
-  if (existing.exists()) throw new Error("এই কুপন কোডটি আগে থেকেই তৈরি করা আছে!");
+  return withFirestore(async () => {
+    const isUnlimited = Boolean(opts.unlimitedDays || opts.unlimited);
+    const validDays = isUnlimited ? 0 : Math.max(1, parseInt(opts.days, 10) || 30);
+    const ref = doc(db, "coupons", cleanCode);
+    const existing = await getDoc(ref);
+    if (existing.exists()) throw new Error("এই কুপন কোডটি আগে থেকেই তৈরি করা আছে!");
 
-  const payload = {
-    code: cleanCode,
-    days: validDays,
-    unlimited: isUnlimited,
-    unlimitedDays: isUnlimited,
-    unlimitedFeatures: Boolean(opts.unlimitedFeatures),
-    features: Array.isArray(opts.features) ? opts.features : [],
-    storageMB: Number(opts.storageMB) > 0 ? Math.floor(Number(opts.storageMB)) : 0,
-    maxUses: 1,
-    status: "active",
-    used: false,
-    usedBy: null,
-    usedByEmail: null,
-    usedAt: null,
-    grantedUntilMs: null,
-    createdBy: user.email,
-    createdAtMs: Date.now(),
-    createdAt: serverTimestamp()
-  };
-  await setDoc(ref, payload);
-  return payload;
+    const payload = {
+      code: cleanCode,
+      days: validDays,
+      unlimited: isUnlimited,
+      unlimitedDays: isUnlimited,
+      unlimitedFeatures: Boolean(opts.unlimitedFeatures),
+      features: Array.isArray(opts.features) ? opts.features : [],
+      storageMB: Number(opts.storageMB) > 0 ? Math.floor(Number(opts.storageMB)) : 0,
+      maxUses: 1,
+      status: "active",
+      used: false,
+      usedBy: null,
+      usedByEmail: null,
+      usedAt: null,
+      grantedUntilMs: null,
+      createdBy: user.email,
+      createdAtMs: Date.now(),
+      createdAt: serverTimestamp()
+    };
+    await setDoc(ref, payload);
+    return payload;
+  });
 }
 
 export async function adminListCoupons() {
   if (!isOnline()) throw new Error("কুপন লিস্ট দেখতে ইন্টারনেট চালু রাখুন।");
   if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin কুপন লিস্ট দেখতে পারবে।");
-  const snap = await getDocs(collection(db, "coupons"));
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() }))
-    .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+  return withFirestore(async () => {
+    const snap = await getDocs(collection(db, "coupons"));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
+  });
 }
 
 export async function adminSetCouponStatus(code, status) {
@@ -553,62 +591,67 @@ export async function adminSetCouponStatus(code, status) {
 
   const cleanCode = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
   const cleanStatus = ["active", "blocked", "expired"].includes(status) ? status : "active";
-  const cRef = doc(db, "coupons", cleanCode);
-  const cSnap = await getDoc(cRef);
-  if (!cSnap.exists()) throw new Error("কুপনটি পাওয়া যায়নি।");
-  const cData = cSnap.data();
 
-  await updateDoc(cRef, { status: cleanStatus, updatedAt: serverTimestamp() });
+  return withFirestore(async () => {
+    const cRef = doc(db, "coupons", cleanCode);
+    const cSnap = await getDoc(cRef);
+    if (!cSnap.exists()) throw new Error("কুপনটি পাওয়া যায়নি।");
+    const cData = cSnap.data();
 
-  if (cData.usedBy) {
-    const uRef = doc(db, "users", cData.usedBy);
-    if (cleanStatus === "blocked" || cleanStatus === "expired") {
-      await setDoc(
-        uRef,
-        {
-          isPremium: false,
-          premiumUnlimited: false,
-          unlimitedDays: false,
-          unlimitedFeatures: false,
-          premiumUntil: 0,
-          features: [],
-          couponRevokedReason: cleanStatus,
-          updatedAt: serverTimestamp()
-        },
-        { merge: true }
-      );
-    } else if (cleanStatus === "active") {
-      const isUnl = Boolean(cData.unlimitedDays || cData.unlimited);
-      const restoreUntil = isUnl
-        ? null
-        : (cData.grantedUntilMs && Number(cData.grantedUntilMs) > Date.now()
-            ? Number(cData.grantedUntilMs)
-            : Date.now() + Math.max(1, Number(cData.days || 30)) * 86400000);
-      await setDoc(
-        uRef,
-        {
-          isPremium: true,
-          premiumUnlimited: isUnl,
-          unlimitedDays: isUnl,
-          unlimitedFeatures: Boolean(cData.unlimitedFeatures),
-          premiumUntil: restoreUntil,
-          features: Array.isArray(cData.features) ? cData.features : [],
-          couponRevokedReason: null,
-          updatedAt: serverTimestamp()
-        },
-        { merge: true }
-      );
+    await updateDoc(cRef, { status: cleanStatus, updatedAt: serverTimestamp() });
+
+    if (cData.usedBy) {
+      const uRef = doc(db, "users", cData.usedBy);
+      if (cleanStatus === "blocked" || cleanStatus === "expired") {
+        await setDoc(
+          uRef,
+          {
+            isPremium: false,
+            premiumUnlimited: false,
+            unlimitedDays: false,
+            unlimitedFeatures: false,
+            premiumUntil: 0,
+            features: [],
+            couponRevokedReason: cleanStatus,
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        );
+      } else if (cleanStatus === "active") {
+        const isUnl = Boolean(cData.unlimitedDays || cData.unlimited);
+        const restoreUntil = isUnl
+          ? null
+          : (cData.grantedUntilMs && Number(cData.grantedUntilMs) > Date.now()
+              ? Number(cData.grantedUntilMs)
+              : Date.now() + Math.max(1, Number(cData.days || 30)) * 86400000);
+        await setDoc(
+          uRef,
+          {
+            isPremium: true,
+            premiumUnlimited: isUnl,
+            unlimitedDays: isUnl,
+            unlimitedFeatures: Boolean(cData.unlimitedFeatures),
+            premiumUntil: restoreUntil,
+            features: Array.isArray(cData.features) ? cData.features : [],
+            couponRevokedReason: null,
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        );
+      }
     }
-  }
-  return cleanStatus;
+    return cleanStatus;
+  });
 }
 
 export async function adminDeleteCoupon(code) {
   if (!isOnline()) throw new Error("ইন্টারনেট সংযোগ ছাড়া কুপন ডিলিট করা যাবে না।");
   if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin কুপন ডিলিট করতে পারবে।");
   const cleanCode = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
-  await deleteDoc(doc(db, "coupons", cleanCode));
-  return true;
+  return withFirestore(async () => {
+    await deleteDoc(doc(db, "coupons", cleanCode));
+    return true;
+  });
 }
 
 export async function redeemCoupon(code) {
@@ -618,74 +661,76 @@ export async function redeemCoupon(code) {
   const cleanCode = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
   if (!cleanCode) throw new Error("সঠিক কুপন কোড লিখুন।");
 
-  const couponRef = doc(db, "coupons", cleanCode);
-  const userRef = doc(db, "users", user.uid);
+  return withFirestore(async () => {
+    const couponRef = doc(db, "coupons", cleanCode);
+    const userRef = doc(db, "users", user.uid);
 
-  const result = await runTransaction(db, async (tx) => {
-    const cSnap = await tx.get(couponRef);
-    if (!cSnap.exists()) throw new Error("এই Coupon কোডটি সঠিক নয়।");
-    const cData = cSnap.data();
-    const st = cData.status || "active";
-    if (st === "blocked") throw new Error("এই Coupon কোডটি Admin দ্বারা Block করা হয়েছে।");
-    if (st === "expired") throw new Error("এই Coupon কোডটির মেয়াদ শেষ (Expired)।");
-    if (cData.used === true) throw new Error("এই Coupon কোডটি আগেই ব্যবহার করা হয়েছে।");
+    const result = await runTransaction(db, async (tx) => {
+      const cSnap = await tx.get(couponRef);
+      if (!cSnap.exists()) throw new Error("এই Coupon কোডটি সঠিক নয়।");
+      const cData = cSnap.data();
+      const st = cData.status || "active";
+      if (st === "blocked") throw new Error("এই Coupon কোডটি Admin দ্বারা Block করা হয়েছে।");
+      if (st === "expired") throw new Error("এই Coupon কোডটির মেয়াদ শেষ (Expired)।");
+      if (cData.used === true) throw new Error("এই Coupon কোডটি আগেই ব্যবহার করা হয়েছে।");
 
-    const uSnap = await tx.get(userRef);
-    const uData = uSnap.exists() ? uSnap.data() : {};
-    const now = Date.now();
-    const isUnlimited = Boolean(uData.premiumUnlimited || cData.unlimitedDays || cData.unlimited);
-    const addDays = Math.max(0, parseInt(cData.days, 10) || 0);
-    let premiumUntil = null;
-    if (!isUnlimited) {
-      const baseTime = uData.premiumUntil && uData.premiumUntil > now ? uData.premiumUntil : now;
-      premiumUntil = baseTime + (addDays > 0 ? addDays : 30) * 86400000;
-    }
+      const uSnap = await tx.get(userRef);
+      const uData = uSnap.exists() ? uSnap.data() : {};
+      const now = Date.now();
+      const isUnlimited = Boolean(uData.premiumUnlimited || cData.unlimitedDays || cData.unlimited);
+      const addDays = Math.max(0, parseInt(cData.days, 10) || 0);
+      let premiumUntil = null;
+      if (!isUnlimited) {
+        const baseTime = uData.premiumUntil && uData.premiumUntil > now ? uData.premiumUntil : now;
+        premiumUntil = baseTime + (addDays > 0 ? addDays : 30) * 86400000;
+      }
 
-    const mergedFeats = Array.from(new Set([...(uData.features || []), ...(cData.features || [])]));
-    const addedStorage = Number(cData.storageMB || 0);
+      const mergedFeats = Array.from(new Set([...(uData.features || []), ...(cData.features || [])]));
+      const addedStorage = Number(cData.storageMB || 0);
 
-    tx.update(couponRef, {
-      used: true,
-      status: "active",
-      usedBy: user.uid,
-      usedByEmail: user.email || "",
-      usedAt: serverTimestamp(),
-      grantedUntilMs: premiumUntil
-    });
-    tx.set(
-      userRef,
-      {
-        email: (user.email || "").toLowerCase(),
-        isPremium: true,
-        premiumUnlimited: isUnlimited,
+      tx.update(couponRef, {
+        used: true,
+        status: "active",
+        usedBy: user.uid,
+        usedByEmail: user.email || "",
+        usedAt: serverTimestamp(),
+        grantedUntilMs: premiumUntil
+      });
+      tx.set(
+        userRef,
+        {
+          email: (user.email || "").toLowerCase(),
+          isPremium: true,
+          premiumUnlimited: isUnlimited,
+          unlimitedDays: isUnlimited,
+          unlimitedFeatures: Boolean(uData.unlimitedFeatures || cData.unlimitedFeatures),
+          premiumUntil,
+          features: mergedFeats,
+          storageMB: Number(uData.storageMB || 0) + addedStorage,
+          lastCoupon: cleanCode,
+          couponRevokedReason: null,
+          updatedAt: serverTimestamp()
+        },
+        { merge: true }
+      );
+
+      return {
+        ok: true,
+        code: cleanCode,
+        unlimited: isUnlimited,
         unlimitedDays: isUnlimited,
-        unlimitedFeatures: Boolean(uData.unlimitedFeatures || cData.unlimitedFeatures),
+        unlimitedFeatures: Boolean(cData.unlimitedFeatures),
+        days: isUnlimited ? 0 : addDays > 0 ? addDays : 30,
         premiumUntil,
         features: mergedFeats,
-        storageMB: Number(uData.storageMB || 0) + addedStorage,
-        lastCoupon: cleanCode,
-        couponRevokedReason: null,
-        updatedAt: serverTimestamp()
-      },
-      { merge: true }
-    );
+        storageMB: addedStorage
+      };
+    });
 
-    return {
-      ok: true,
-      code: cleanCode,
-      unlimited: isUnlimited,
-      unlimitedDays: isUnlimited,
-      unlimitedFeatures: Boolean(cData.unlimitedFeatures),
-      days: isUnlimited ? 0 : addDays > 0 ? addDays : 30,
-      premiumUntil,
-      features: mergedFeats,
-      storageMB: addedStorage
-    };
-  });
-
-  localStorage.setItem(PREMIUM_CACHE_KEY, JSON.stringify({ uid: user.uid, isPremium: true, ...result }));
-  pushActivityLog("Coupon redeemed: " + cleanCode + " by " + (user.email || ""));
-  return result;
+    localStorage.setItem(PREMIUM_CACHE_KEY, JSON.stringify({ uid: user.uid, isPremium: true, ...result }));
+    await pushActivityLog("Coupon redeemed: " + cleanCode + " by " + (user.email || ""));
+    return result;
+  }, 1500);
 }
 
 // ===== TRIAL & STORAGE BY GMAIL =====
@@ -695,40 +740,47 @@ export async function adminGrantTrialByGmail(email, days) {
   const cleanEmail = String(email || "").trim().toLowerCase();
   if (!cleanEmail.includes("@")) throw new Error("সঠিক Gmail লিখুন।");
   const d = Math.max(1, parseInt(days, 10) || 7);
-  const tRef = doc(db, "trials", cleanEmail);
-  const prevSnap = await getDoc(tRef);
-  const prevExp = prevSnap.exists() ? Number(prevSnap.data().expiresAtMs || 0) : 0;
-  const expiresAtMs = Math.max(Date.now(), prevExp) + d * 86400000;
-  await setDoc(tRef, {
-    email: cleanEmail,
-    gmail: cleanEmail,
-    days: d,
-    expiresAtMs,
-    expiresAt: new Date(expiresAtMs).toISOString(),
-    grantedBy: auth.currentUser.email,
-    updatedAt: serverTimestamp()
+
+  return withFirestore(async () => {
+    const tRef = doc(db, "trials", cleanEmail);
+    const prevSnap = await getDoc(tRef);
+    const prevExp = prevSnap.exists() ? Number(prevSnap.data().expiresAtMs || 0) : 0;
+    const expiresAtMs = Math.max(Date.now(), prevExp) + d * 86400000;
+    await setDoc(tRef, {
+      email: cleanEmail,
+      gmail: cleanEmail,
+      days: d,
+      expiresAtMs,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+      grantedBy: auth.currentUser.email,
+      updatedAt: serverTimestamp()
+    });
+    return { email: cleanEmail, gmail: cleanEmail, days: d, expiresAtMs, expiresAt: new Date(expiresAtMs).toISOString() };
   });
-  return { email: cleanEmail, gmail: cleanEmail, days: d, expiresAtMs, expiresAt: new Date(expiresAtMs).toISOString() };
 }
 
 export async function adminListTrials() {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return [];
-  try {
-    const snap = await getDocs(collection(db, "trials"));
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (_) { return []; }
+  return withFirestore(async () => {
+    try {
+      const snap = await getDocs(collection(db, "trials"));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (_) { return []; }
+  });
 }
 
 export async function getActiveTrialForUser(user) {
   const u = user || auth.currentUser;
   if (!u || !u.email || !isOnline()) return null;
-  try {
-    const snap = await getDoc(doc(db, "trials", u.email.trim().toLowerCase()));
-    if (!snap.exists()) return null;
-    const t = snap.data();
-    if (Number(t.expiresAtMs || 0) > Date.now()) return t;
-  } catch (_) {}
-  return null;
+  return withFirestore(async () => {
+    try {
+      const snap = await getDoc(doc(db, "trials", u.email.trim().toLowerCase()));
+      if (!snap.exists()) return null;
+      const t = snap.data();
+      if (Number(t.expiresAtMs || 0) > Date.now()) return t;
+    } catch (_) {}
+    return null;
+  });
 }
 
 export async function adminSetStorageByGmail(email, storageMB) {
@@ -737,49 +789,60 @@ export async function adminSetStorageByGmail(email, storageMB) {
   const cleanEmail = String(email || "").trim().toLowerCase();
   if (!cleanEmail.includes("@")) throw new Error("সঠিক Gmail লিখুন।");
   const mb = Math.max(0, parseInt(storageMB, 10) || 0);
-  await setDoc(
-    doc(db, "storages", cleanEmail),
-    { email: cleanEmail, gmail: cleanEmail, storageMB: mb, updatedBy: auth.currentUser.email, updatedAt: serverTimestamp() },
-    { merge: true }
-  );
-  return { email: cleanEmail, gmail: cleanEmail, storageMB: mb };
+
+  return withFirestore(async () => {
+    await setDoc(
+      doc(db, "storages", cleanEmail),
+      { email: cleanEmail, gmail: cleanEmail, storageMB: mb, updatedBy: auth.currentUser.email, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    return { email: cleanEmail, gmail: cleanEmail, storageMB: mb };
+  });
 }
 
 export async function adminListStorages() {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return [];
-  try {
-    const snap = await getDocs(collection(db, "storages"));
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (_) { return []; }
+  return withFirestore(async () => {
+    try {
+      const snap = await getDocs(collection(db, "storages"));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (_) { return []; }
+  });
 }
 
 export async function getStorageByGmail(email) {
   const cleanEmail = String(email || "").trim().toLowerCase();
   if (!cleanEmail || !isOnline()) return null;
-  try {
-    const snap = await getDoc(doc(db, "storages", cleanEmail));
-    return snap.exists() ? snap.data() : null;
-  } catch (_) { return null; }
+  return withFirestore(async () => {
+    try {
+      const snap = await getDoc(doc(db, "storages", cleanEmail));
+      return snap.exists() ? snap.data() : null;
+    } catch (_) { return null; }
+  });
 }
 
-// ===== ADMIN PRIVATE SETTINGS & ONLINE CLOUD BACKUP =====
+// ===== ADMIN PRIVATE SETTINGS & BACKUP =====
 export async function adminSavePrivateSettings(patch) {
   if (!isOnline()) throw new Error("ইন্টারনেট সংযোগ ছাড়া সেভ হবে না।");
   if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin এটি সেভ করতে পারবে।");
-  await setDoc(
-    doc(db, "admin_private", "settings"),
-    { ...(patch || {}), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.email },
-    { merge: true }
-  );
-  return true;
+  return withFirestore(async () => {
+    await setDoc(
+      doc(db, "admin_private", "settings"),
+      { ...(patch || {}), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.email },
+      { merge: true }
+    );
+    return true;
+  });
 }
 
 export async function adminGetPrivateSettings() {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return null;
-  try {
-    const snap = await getDoc(doc(db, "admin_private", "settings"));
-    return snap.exists() ? snap.data() : null;
-  } catch (_) { return null; }
+  return withFirestore(async () => {
+    try {
+      const snap = await getDoc(doc(db, "admin_private", "settings"));
+      return snap.exists() ? snap.data() : null;
+    } catch (_) { return null; }
+  });
 }
 
 export async function adminUploadCloudBackup(backupData) {
@@ -789,129 +852,149 @@ export async function adminUploadCloudBackup(backupData) {
   if (jsonStr.length > 900000) {
     throw new Error("ব্যাকআপ সাইজ ১ MB-এর কাছাকাছি বা বেশি। অনুগ্রহ করে লোকাল Download Backup ব্যবহার করুন।");
   }
-  await setDoc(doc(db, "admin_backups", "latest"), {
-    payloadJson: jsonStr,
-    sizeBytes: jsonStr.length,
-    savedBy: auth.currentUser.email,
-    savedAtMs: Date.now(),
-    savedAt: serverTimestamp()
+  return withFirestore(async () => {
+    await setDoc(doc(db, "admin_backups", "latest"), {
+      payloadJson: jsonStr,
+      sizeBytes: jsonStr.length,
+      savedBy: auth.currentUser.email,
+      savedAtMs: Date.now(),
+      savedAt: serverTimestamp()
+    });
+    return { sizeBytes: jsonStr.length, savedAtMs: Date.now() };
   });
-  return { sizeBytes: jsonStr.length, savedAtMs: Date.now() };
 }
 
 export async function adminRestoreCloudBackup() {
   if (!isOnline()) throw new Error("ব্যাকআপ রিস্টোর করতে ইন্টারনেট চালু রাখুন।");
   if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin Cloud Restore করতে পারবে।");
-  const snap = await getDoc(doc(db, "admin_backups", "latest"));
-  if (!snap.exists()) throw new Error("Firebase Cloud-এ এখনো কোনো ব্যাকআপ নেই।");
-  const d = snap.data();
-  return { data: JSON.parse(d.payloadJson || "{}"), savedAtMs: d.savedAtMs || 0, sizeBytes: d.sizeBytes || 0 };
+  return withFirestore(async () => {
+    const snap = await getDoc(doc(db, "admin_backups", "latest"));
+    if (!snap.exists()) throw new Error("Firebase Cloud-এ এখনো কোনো ব্যাকআপ নেই।");
+    const d = snap.data();
+    return { data: JSON.parse(d.payloadJson || "{}"), savedAtMs: d.savedAtMs || 0, sizeBytes: d.sizeBytes || 0 };
+  });
 }
 
 // ===== USERS, CONFIG & ACTIVITY LOGS =====
 export async function adminListUsers() {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return [];
-  try {
-    const snap = await getDocs(collection(db, "users"));
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (_) { return []; }
+  return withFirestore(async () => {
+    try {
+      const snap = await getDocs(collection(db, "users"));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (_) { return []; }
+  });
 }
 
 export async function adminSaveAppConfig(patch) {
   if (!isOnline()) throw new Error("ইন্টারনেট সংযোগ ছাড়া আপডেট সেভ হবে না।");
   if (!isAdminUser(auth.currentUser)) throw new Error("শুধুমাত্র Admin সেটিং সেভ করতে পারবে।");
-  await setDoc(
-    doc(db, "app_meta", "config"),
-    { ...(patch || {}), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.email },
-    { merge: true }
-  );
-  return true;
+  return withFirestore(async () => {
+    await setDoc(
+      doc(db, "app_meta", "config"),
+      { ...(patch || {}), updatedAt: serverTimestamp(), updatedBy: auth.currentUser.email },
+      { merge: true }
+    );
+    return true;
+  });
 }
 
 export async function fetchRemoteMeta() {
   if (!isOnline()) {
     try { return JSON.parse(localStorage.getItem(META_CACHE_KEY) || "null"); } catch (_) { return null; }
   }
-  const snap = await getDoc(doc(db, "app_meta", "config"));
-  if (!snap.exists()) return null;
-  const payload = snap.data();
-  localStorage.setItem(META_CACHE_KEY, JSON.stringify(payload));
-  return payload;
+  return withFirestore(async () => {
+    const snap = await getDoc(doc(db, "app_meta", "config"));
+    if (!snap.exists()) return null;
+    const payload = snap.data();
+    localStorage.setItem(META_CACHE_KEY, JSON.stringify(payload));
+    return payload;
+  }, 1500);
 }
 
 export async function pushActivityLog(action) {
   const u = auth.currentUser;
   if (!u || !isOnline()) return;
-  try {
-    await setDoc(doc(collection(db, "activity_logs")), {
-      action: String(action || ""),
-      actorEmail: (u.email || "").toLowerCase(),
-      createdAtMs: Date.now(),
-      createdAt: serverTimestamp()
-    });
-  } catch (_) {}
+  return withFirestore(async () => {
+    try {
+      await setDoc(doc(collection(db, "activity_logs")), {
+        action: String(action || ""),
+        actorEmail: (u.email || "").toLowerCase(),
+        createdAtMs: Date.now(),
+        createdAt: serverTimestamp()
+      });
+    } catch (_) {}
+  });
 }
 
 export async function adminListActivityLogs() {
   if (!isOnline() || !isAdminUser(auth.currentUser)) return [];
-  try {
-    const q = query(collection(db, "activity_logs"), orderBy("createdAtMs", "desc"), limit(50));
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  } catch (_) {
+  return withFirestore(async () => {
     try {
-      const snap = await getDocs(collection(db, "activity_logs"));
-      return snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
-        .slice(0, 50);
-    } catch (__) { return []; }
-  }
+      const q = query(collection(db, "activity_logs"), orderBy("createdAtMs", "desc"), limit(50));
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (_) {
+      try {
+        const snap = await getDocs(collection(db, "activity_logs"));
+        return snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0))
+          .slice(0, 50);
+      } catch (__) { return []; }
+    }
+  });
 }
 
-export async function getPremiumStatus() {
+export async function getPremiumStatus(forceRemote = false) {
   const user = auth.currentUser;
   if (user && isAdminUser(user)) {
     return { isPremium: true, unlimited: true, unlimitedDays: true, unlimitedFeatures: true, daysLeft: Infinity, features: [], storageMB: 0 };
   }
-  if (!user || !isOnline()) {
+  // Use local cache by default to avoid background reads; only hit Firestore if forceRemote === true
+  if (!user || !isOnline() || !forceRemote) {
     try {
       const c = JSON.parse(localStorage.getItem(PREMIUM_CACHE_KEY) || "null");
       if (c && (!user || c.uid === user.uid)) return c;
     } catch (_) {}
-    return { isPremium: false, unlimited: false, unlimitedDays: false, daysLeft: 0, features: [], storageMB: 0 };
+    if (!user || !isOnline()) {
+      return { isPremium: false, unlimited: false, unlimitedDays: false, daysLeft: 0, features: [], storageMB: 0 };
+    }
   }
 
-  const uSnap = await getDoc(doc(db, "users", user.uid));
-  const d = uSnap.exists() ? uSnap.data() : {};
-  const trial = await getActiveTrialForUser(user);
-  const now = Date.now();
+  return withFirestore(async () => {
+    const uSnap = await getDoc(doc(db, "users", user.uid));
+    const d = uSnap.exists() ? uSnap.data() : {};
+    try { localStorage.setItem(USER_DOC_CACHE_KEY, JSON.stringify(d)); } catch (_) {}
+    const trial = await getActiveTrialForUser(user);
+    const now = Date.now();
 
-  const isRevoked = Boolean(d.couponRevokedReason === "blocked" || d.couponRevokedReason === "expired");
-  const hasPaidUntil = !isRevoked && d.premiumUntil && Number(d.premiumUntil) > now;
-  const hasUnl = !isRevoked && Boolean(d.premiumUnlimited || d.unlimitedDays);
-  const hasTrial = Boolean(trial && Number(trial.expiresAtMs) > now);
+    const isRevoked = Boolean(d.couponRevokedReason === "blocked" || d.couponRevokedReason === "expired");
+    const hasPaidUntil = !isRevoked && d.premiumUntil && Number(d.premiumUntil) > now;
+    const hasUnl = !isRevoked && Boolean(d.premiumUnlimited || d.unlimitedDays);
+    const hasTrial = Boolean(trial && Number(trial.expiresAtMs) > now);
 
-  if (hasUnl || hasPaidUntil || hasTrial) {
-    const maxExp = Math.max(hasPaidUntil ? Number(d.premiumUntil || 0) : 0, hasTrial ? Number(trial?.expiresAtMs || 0) : 0);
-    const status = {
-      uid: user.uid,
-      isPremium: true,
-      unlimited: hasUnl,
-      unlimitedDays: hasUnl,
-      unlimitedFeatures: Boolean(d.unlimitedFeatures && !isRevoked),
-      premiumUntil: hasUnl ? null : maxExp,
-      daysLeft: hasUnl ? Infinity : Math.ceil((maxExp - now) / 86400000),
-      features: (hasUnl || hasPaidUntil) ? (Array.isArray(d.features) ? d.features : []) : [],
-      storageMB: Number(d.storageMB || 0),
-      trial: trial || null
-    };
-    localStorage.setItem(PREMIUM_CACHE_KEY, JSON.stringify(status));
-    return status;
-  }
+    if (hasUnl || hasPaidUntil || hasTrial) {
+      const maxExp = Math.max(hasPaidUntil ? Number(d.premiumUntil || 0) : 0, hasTrial ? Number(trial?.expiresAtMs || 0) : 0);
+      const status = {
+        uid: user.uid,
+        isPremium: true,
+        unlimited: hasUnl,
+        unlimitedDays: hasUnl,
+        unlimitedFeatures: Boolean(d.unlimitedFeatures && !isRevoked),
+        premiumUntil: hasUnl ? null : maxExp,
+        daysLeft: hasUnl ? Infinity : Math.ceil((maxExp - now) / 86400000),
+        features: (hasUnl || hasPaidUntil) ? (Array.isArray(d.features) ? d.features : []) : [],
+        storageMB: Number(d.storageMB || 0),
+        trial: trial || null
+      };
+      localStorage.setItem(PREMIUM_CACHE_KEY, JSON.stringify(status));
+      return status;
+    }
 
-  localStorage.removeItem(PREMIUM_CACHE_KEY);
-  return { isPremium: false, unlimited: false, unlimitedDays: false, daysLeft: 0, features: [], storageMB: 0, revoked: isRevoked, trial: null };
+    localStorage.removeItem(PREMIUM_CACHE_KEY);
+    return { isPremium: false, unlimited: false, unlimitedDays: false, daysLeft: 0, features: [], storageMB: 0, revoked: isRevoked, trial: null };
+  }, 1500);
 }
 
 export function watchAuth(callback) {
@@ -926,6 +1009,9 @@ const bridgeApi = {
   ADMIN_EMAIL,
   auth,
   db,
+  connectFirestore,
+  disconnectFirestoreNow,
+  scheduleDisconnect,
   isOnline,
   isAdminUser,
   resolveUserSyncEnabled,
