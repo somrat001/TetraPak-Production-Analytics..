@@ -1434,3 +1434,329 @@
     }
   }, true);
 })();
+/* === V36.12 Final: All-Lines Planned=Actual + Per-Counter Eff & Stop Time === */
+(function () {
+  "use strict";
+  if (window.__v3612MasterEffPatch) return;
+  window.__v3612MasterEffPatch = true;
+
+  function normLine(code) {
+    let s = String(code || "").toUpperCase().replace(/\s+/g, "");
+    if (/^L\d/.test(s)) s = "L-" + s.slice(1);
+    return s.replace("L-011F", "L-11F").trim();
+  }
+
+  function extractLineCodes(txt) {
+    const matches = String(txt || "").match(/L-?\d{2,3}[A-Z]?/gi) || [];
+    return Array.from(new Set(matches.map(normLine)));
+  }
+
+  function extractNum(str) {
+    const m = String(str || "").match(/(\d+(?:\.\d+)?|\d{1,2}:\d{2})/);
+    return m ? m[1] : "";
+  }
+
+  function formatEff(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return "0.0";
+    const mode = document.getElementById("effRuleMode")?.value || "dec1";
+    if (mode === "floor") return String(Math.floor(n));
+    return (Math.trunc(n * 10) / 10).toFixed(1);
+  }
+
+  /* --- Read Machine Speed (packs/hour) for a line --- */
+  function getLineSpeedPerHour(lineKey) {
+    const key = normLine(lineKey);
+    // 1. Check global settings objects if available
+    const pools = [window.lineSettings, window.settings, window.tpSettings, window.machineSettings];
+    for (const p of pools) {
+      if (p && p[key]) {
+        const sp = Number(p[key].speed || p[key].ratedSpeed || p[key].packsPerHour || p[key]);
+        if (Number.isFinite(sp) && sp > 0) return sp;
+      }
+    }
+    // 2. Read from #settingsList .linebox DOM
+    const boxes = document.querySelectorAll("#settingsList .linebox");
+    for (const box of boxes) {
+      const title = box.querySelector("h3")?.textContent || "";
+      if (extractLineCodes(title).includes(key)) {
+        const inp = box.querySelector('input[id*="speed" i], input[name*="speed" i], input[type="number"]');
+        const sp = Number(inp?.value);
+        if (Number.isFinite(sp) && sp > 0) return sp;
+      }
+    }
+    return 6000;
+  }
+
+  /* --- PART 1: ALL LINES Planned Hours = Actual Run Hour (Auto) --- */
+  function findUniqueLineForEl(el) {
+    if (!el) return "";
+    const own = (el.id || "") + " " + (el.getAttribute?.("data-line") || "") + " " + (el.name || "");
+    const ownCodes = extractLineCodes(own);
+    if (ownCodes.length === 1) return ownCodes[0];
+
+    let cur = el.parentElement;
+    for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
+      const dl = cur.getAttribute?.("data-line");
+      if (dl) {
+        const dc = extractLineCodes(dl);
+        if (dc.length === 1) return dc[0];
+      }
+      const codes = extractLineCodes(cur.textContent || "");
+      if (codes.length === 1) return codes[0];
+      if (codes.length > 1) break;
+      cur = cur.parentElement;
+    }
+    return "";
+  }
+
+  function readAllLinesActualRun() {
+    const map = {};
+    const root = document.getElementById("tpreport") || document;
+
+    root.querySelectorAll("input, textarea").forEach((inp) => {
+      const num = extractNum(inp.value);
+      if (!num) return;
+      const id = String(inp.id || "");
+      const ph = String(inp.placeholder || "");
+      if (/planned/i.test(id + " " + ph)) return;
+      const row = inp.closest(".tp-data-row, .tp-eff-row, .tp-eff-line, .tp-field, tr, div");
+      const lbl = row ? (row.querySelector("label")?.textContent || row.textContent || "") : "";
+      if (!/actual\s*run|run\s*hour|run\s*hr|act\s*run/i.test(id + " " + ph + " " + lbl)) return;
+
+      const lineKey = findUniqueLineForEl(inp);
+      if (lineKey) map[lineKey] = num;
+    });
+
+    root.querySelectorAll("div, tr, li, section, p, span, strong").forEach((el) => {
+      if (el.children.length > 4) return;
+      const txt = el.textContent || "";
+      const am = txt.match(/Actual\s*Run\s*(?:Hours?|Hrs?|Time)?\s*(?:\(Auto\))?\s*[:=\-]?\s*(\d+(?:\.\d+)?|\d{1,2}:\d{2})/i);
+      if (!am) return;
+      const lineKey = findUniqueLineForEl(el);
+      if (lineKey && !map[lineKey]) map[lineKey] = am[1];
+    });
+
+    return map;
+  }
+
+  window.readActualRunHoursByLine = readAllLinesActualRun;
+
+  function patchAllLinesText(raw) {
+    if (!raw || typeof raw !== "string") return raw;
+    const boxMap = readAllLinesActualRun();
+    const lines = raw.split("\n");
+
+    const inlineMap = {};
+    let curLine = "";
+    for (let i = 0; i < lines.length; i++) {
+      const codes = extractLineCodes(lines[i]);
+      if (codes.length === 1) curLine = codes[0];
+      const am = lines[i].match(/Actual\s*Run\s*(?:Hours?|Hrs?|Time)?\s*(?:\(Auto\))?\s*[:=\-]\s*(\d+(?:\.\d+)?|\d{1,2}:\d{2})/i);
+      if (am && curLine) inlineMap[curLine] = am[1];
+    }
+
+    curLine = "";
+    return lines.map((ln) => {
+      const codes = extractLineCodes(ln);
+      if (codes.length === 1) curLine = codes[0];
+      const actualVal = (curLine && (boxMap[curLine] || inlineMap[curLine])) || "";
+      if (!actualVal) return ln;
+
+      return ln.replace(
+        /(Planned\s*(?:Hours?|Hrs?|Time)\s*(?:\(Auto\))?\s*[:=\-]\s*)([^\n\r]+)/gi,
+        (_, pre, oldV) => {
+          const u = oldV.match(/\b(hrs?|hours?|h)\b/i);
+          return pre + actualVal + (u ? " " + u[1] : "");
+        }
+      );
+    }).join("\n");
+  }
+
+  function applyReportFixNow() {
+    const pre = document.getElementById("tpEffPreviewText");
+    if (!pre || !pre.textContent) return;
+    const cur = pre.textContent;
+    const nxt = patchAllLinesText(cur);
+    if (nxt !== cur) pre.textContent = nxt;
+  }
+
+  const preEl = document.getElementById("tpEffPreviewText");
+  if (preEl && typeof MutationObserver !== "undefined") {
+    let busy = false;
+    new MutationObserver(() => {
+      if (busy) return;
+      busy = true;
+      applyReportFixNow();
+      setTimeout(() => { busy = false; }, 30);
+    }).observe(preEl, { childList: true, characterData: true, subtree: true });
+  }
+
+  const origShare = window.shareTPEffReport;
+  if (typeof origShare === "function" && !origShare.__v3612Share) {
+    const w = function () {
+      applyReportFixNow();
+      const el = document.getElementById("tpEffPreviewText");
+      if (el && el.textContent && el.textContent.trim()) {
+        window.open("https://wa.me/?text=" + encodeURIComponent(patchAllLinesText(el.textContent)), "_blank");
+        return;
+      }
+      return origShare.apply(this, arguments);
+    };
+    w.__v3612Share = true;
+    window.shareTPEffReport = w;
+  }
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    if (/preview|efficiency|share|whatsapp/i.test((btn.id || "") + " " + (btn.textContent || ""))) {
+      setTimeout(applyReportFixNow, 60);
+      setTimeout(applyReportFixNow, 250);
+    }
+  }, true);
+
+  /* --- PART 2: Per-Counter Prod Min + Efficiency % + Stop Time (No Decimals) in Efficiency Box --- */
+  function injectEffCounterStyles() {
+    if (document.getElementById("v3612-eff-counter-style")) return;
+    const st = document.createElement("style");
+    st.id = "v3612-eff-counter-style";
+    st.textContent = `
+      .v3612-eff-chips { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+      .v3612-eff-chip {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 7px 10px; border-radius: 10px;
+        background: rgba(14, 165, 233, 0.14); border: 1.2px solid rgba(56, 189, 248, 0.45);
+        font-size: 12px; font-weight: 800; color: #e0f2fe;
+      }
+      body[data-theme="arctic"] .v3612-eff-chip,
+      body[data-theme="champagne"] .v3612-eff-chip {
+        background: #eaf4ff; border-color: #93c5fd; color: #0f294d;
+      }
+      .v3612-eff-chip-vals { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .v3612-eff-tag-min { color: #38bdf8; }
+      .v3612-eff-tag-eff { color: #34d399; }
+      .v3612-eff-tag-stop { color: #fbbf24; }
+      .v3612-eff-del {
+        border: 0; background: rgba(239, 68, 68, 0.22); color: #fca5a5;
+        width: 22px; height: 22px; border-radius: 6px; font-weight: 900; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+      }
+      .v3612-prodmin-wrap { margin-top: 6px; display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; }
+      .v3612-prodmin-btn {
+        padding: 9px 12px; border-radius: 9px; border: 1.2px solid #38bdf8;
+        background: linear-gradient(120deg, #075985, #0284c7); color: #fff; font-size: 12px; font-weight: 800; cursor: pointer;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  const counterEffStore = {};
+
+  function renderEffChips(lineKey, host) {
+    const items = counterEffStore[lineKey] || [];
+    host.innerHTML = "";
+    items.forEach((it, idx) => {
+      const row = document.createElement("div");
+      row.className = "v3612-eff-chip";
+      row.innerHTML =
+        `<div class="v3612-eff-chip-vals">` +
+        `<span>#${idx + 1}</span>` +
+        `<span class="v3612-eff-tag-min">Prod: ${it.prodMin}m</span>` +
+        `<span class="v3612-eff-tag-eff">Eff: ${it.effStr}%</span>` +
+        `<span class="v3612-eff-tag-stop">Stop: ${it.stopMin}m</span>` +
+        `</div>` +
+        `<button type="button" class="v3612-eff-del" title="Remove">×</button>`;
+      row.querySelector(".v3612-eff-del").onclick = () => {
+        counterEffStore[lineKey].splice(idx, 1);
+        renderEffChips(lineKey, host);
+      };
+      host.appendChild(row);
+    });
+  }
+
+  function setupPerCounterEfficiencyUI() {
+    const rep = document.getElementById("tpreport");
+    if (!rep) return;
+
+    const effBoxes = rep.querySelectorAll(".tp-eff-line, .tp-eff-card, [data-eff-line]");
+    effBoxes.forEach((box) => {
+      if (box.__v3612EffWired) return;
+      const lineKey = findUniqueLineForEl(box);
+      if (!lineKey) return;
+      box.__v3612EffWired = true;
+
+      const chipsHost = document.createElement("div");
+      chipsHost.className = "v3612-eff-chips";
+      box.insertBefore(chipsHost, box.firstChild);
+
+      // Find existing Production Minute input inside this efficiency box or create one
+      let minInp = Array.from(box.querySelectorAll("input")).find((i) =>
+        /prod.*min|minute|run.*min/i.test((i.id || "") + " " + (i.placeholder || "") + " " + (i.closest("div")?.textContent || ""))
+      );
+
+      let addBtn = null;
+      if (!minInp) {
+        const wrap = document.createElement("div");
+        wrap.className = "v3612-prodmin-wrap";
+        wrap.innerHTML =
+          `<input type="number" inputmode="decimal" class="v3612-prodmin-inp" placeholder="Production Minute (Enter)">` +
+          `<button type="button" class="v3612-prodmin-btn">+ Add</button>`;
+        box.appendChild(wrap);
+        minInp = wrap.querySelector("input");
+        addBtn = wrap.querySelector("button");
+      }
+
+      function addEntry() {
+        const prodMin = parseFloat(minInp.value);
+        if (!Number.isFinite(prodMin) || prodMin <= 0) return;
+
+        // Find matching line's Counter input in #tpreport
+        let counterVal = 0;
+        const allInputs = rep.querySelectorAll("input");
+        for (const inp of allInputs) {
+          if (findUniqueLineForEl(inp) !== lineKey) continue;
+          const hint = ((inp.id || "") + " " + (inp.placeholder || "") + " " + (inp.closest("div")?.textContent || "")).toLowerCase();
+          if (/counter|pack|qty|production/i.test(hint) && !/loss|min|hour|planned|actual/i.test(hint)) {
+            const v = parseFloat(inp.value);
+            if (Number.isFinite(v) && v > 0) { counterVal = v; break; }
+          }
+        }
+
+        const speedPerHour = getLineSpeedPerHour(lineKey);
+        const speedPerMin = speedPerHour / 60;
+        const theoreticalPacks = prodMin * speedPerMin;
+        const rawEff = theoreticalPacks > 0 ? (counterVal / theoreticalPacks) * 100 : 0;
+        const effectiveRunMin = speedPerMin > 0 ? (counterVal / speedPerMin) : 0;
+        const stopMin = Math.max(0, Math.round(prodMin - effectiveRunMin)); // No decimals
+
+        if (!counterEffStore[lineKey]) counterEffStore[lineKey] = [];
+        counterEffStore[lineKey].push({
+          prodMin: Math.round(prodMin),
+          effStr: formatEff(rawEff),
+          stopMin: stopMin
+        });
+
+        renderEffChips(lineKey, chipsHost);
+        minInp.value = "";
+      }
+
+      minInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          addEntry();
+        }
+      });
+      if (addBtn) addBtn.onclick = addEntry;
+    });
+  }
+
+  function bootV3612() {
+    injectEffCounterStyles();
+    setupPerCounterEfficiencyUI();
+    applyReportFixNow();
+  }
+
+  setTimeout(bootV3612, 350);
+  setTimeout(bootV3612, 1300);
+})();
