@@ -3093,3 +3093,565 @@
   setTimeout(patchBridge, 300);
   setTimeout(patchBridge, 1200);
 })();
+/* ==========================================================================
+   V36.6: 9 Custom Upgrades + Strict On-Demand Firebase Alignment
+   1. Default Animation OFF   2. Efficiency 1-Decimal (No Round)
+   3. Production Setting Machine List   4. Admin Panel Settings-Style List
+   5. Reason Auto-Save until Reset      6. Saved Files DD/MM/YYYY Format
+   7. Live Temperature (Good Morning)   8. Footer Bottom Gap Fix
+   9. Header Animation Tab Isolation
+   ========================================================================== */
+(function () {
+  "use strict";
+  if (window.__v36Point6Loaded) return;
+  window.__v36Point6Loaded = true;
+
+  const ANIM_KEY = "narAnimSettings_v36";
+  const ANIM_DEF_FLAG = "narAnimDefaultOffApplied_v366";
+  const REASON_DRAFT_KEY = "tpReasonDraft_v366";
+  const WEATHER_CACHE_KEY = "narLiveWeather_v366";
+
+  /* --- 1. DEFAULT ALL ANIMATIONS OFF --- */
+  function enforceDefaultAnimOff() {
+    if (!localStorage.getItem(ANIM_DEF_FLAG)) {
+      localStorage.setItem(ANIM_KEY, JSON.stringify({ home: false, others: false }));
+      localStorage.setItem(ANIM_DEF_FLAG, "1");
+    }
+    try {
+      const cfg = JSON.parse(localStorage.getItem(ANIM_KEY) || '{"home":false,"others":false}');
+      if (document.body) {
+        document.body.classList.toggle("v36-anim-home-off", !cfg.home);
+        document.body.classList.toggle("v36-anim-others-off", !cfg.others);
+      }
+      const hCb = document.getElementById("v36AnimHomeToggle");
+      const oCb = document.getElementById("v36AnimOthersToggle");
+      const bar = document.getElementById("v36AnimStatusBar");
+      if (hCb) hCb.checked = Boolean(cfg.home);
+      if (oCb) oCb.checked = Boolean(cfg.others);
+      if (bar && !cfg.home && !cfg.others) {
+        bar.textContent = "⚡ All Animations OFF (Default)";
+      }
+    } catch (_) {}
+  }
+
+  /* --- 8 & 9. CSS: HEADER ANIMATION ISOLATION, FOOTER GAP, LIST VIEWS & WEATHER --- */
+  function injectV366Styles() {
+    if (document.getElementById("v366-style")) return;
+    const st = document.createElement("style");
+    st.id = "v366-style";
+    st.textContent = `
+      /* 9. Fix Header Animation Panel leaking into Icon/Size tabs */
+      #tpHeaderAnimPanel[hidden],
+      #tpHeaderDesignPanel[hidden],
+      #tpHeaderSizePanel[hidden] {
+        display: none !important;
+      }
+
+      /* 8. Footer bottom gap reduction (only a few mm below © The NAR Technologies) */
+      footer, .app-footer, .tp-footer {
+        margin-bottom: 6px !important;
+        padding-bottom: 6px !important;
+      }
+      main.app {
+        padding-bottom: 72px !important;
+      }
+
+      /* 3 & 4. Settings-style List Views for Admin Panel & Production Efficiency */
+      .v366-list-wrap {
+        display: grid;
+        gap: 8px;
+        margin: 8px 0 12px;
+      }
+      .v366-list-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 13px 14px !important;
+        border-radius: 13px !important;
+        background: #0d254e !important;
+        border: 1.4px solid rgba(56, 189, 248, 0.42) !important;
+        color: #ffffff !important;
+        text-align: left !important;
+        font-size: 13.5px !important;
+        font-weight: 800 !important;
+        cursor: pointer;
+      }
+      body[data-theme="arctic"] .v366-list-btn,
+      body[data-theme="champagne"] .v366-list-btn {
+        background: #f4f8fd !important;
+        border-color: #b8cfee !important;
+        color: #102a52 !important;
+      }
+      .v366-list-btn .v366-chev {
+        font-size: 18px;
+        font-weight: 900;
+        color: #38bdf8;
+        flex: 0 0 auto;
+      }
+      .v366-back-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .v366-back-btn {
+        padding: 8px 13px !important;
+        border-radius: 10px !important;
+        background: linear-gradient(120deg, #075985, #0284c7) !important;
+        color: #ffffff !important;
+        border: 1.3px solid #7dd3fc !important;
+        font-size: 12.5px !important;
+        font-weight: 800 !important;
+      }
+      .v366-refresh-cloud-btn {
+        width: 100%;
+        padding: 11px 14px !important;
+        border-radius: 12px !important;
+        background: linear-gradient(120deg, #047857, #10b981) !important;
+        color: #ffffff !important;
+        border: 1.4px solid #6ee7b7 !important;
+        font-size: 13px !important;
+        font-weight: 900 !important;
+        margin-bottom: 10px !important;
+      }
+
+      /* 7. Real-Time Temperature Pill (left of logo in Good Morning panel) */
+      .v366-weather-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 9px;
+        border-radius: 20px;
+        background: rgba(6, 30, 72, 0.72);
+        border: 1.2px solid rgba(56, 189, 248, 0.55);
+        color: #e0f2fe !important;
+        font-size: 12px;
+        font-weight: 900;
+        white-space: nowrap;
+        margin-right: 7px;
+        flex: 0 0 auto;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+      }
+      body[data-theme="arctic"] .v366-weather-pill,
+      body[data-theme="champagne"] .v366-weather-pill {
+        background: #e8f2ff;
+        border-color: #93c5fd;
+        color: #0b3a82 !important;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  /* --- 2. EFFICIENCY: 1 DECIMAL PLACE WITHOUT ROUNDING (TRUNCATE) --- */
+  function trunc1(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "0.0";
+    const t = Math.trunc(n * 10) / 10;
+    return t.toFixed(1);
+  }
+
+  function patchEfficiencyTrunc1() {
+    window.v366Trunc1Pct = (v) => trunc1(v) + "%";
+
+    const origCalc = window.calculate;
+    if (typeof origCalc === "function" && !origCalc.__v366EffWrapped) {
+      const wrapped = function () {
+        const r = origCalc.apply(this, arguments);
+        if (r && (r.efficiency != null || r.eff != null)) {
+          const raw = r.efficiency ?? r.eff;
+          const tVal = trunc1(raw);
+          document.querySelectorAll("#results .summary-cell").forEach((cell) => {
+            const sm = cell.querySelector("small");
+            const st = cell.querySelector("strong");
+            if (sm && st && /efficiency/i.test(sm.textContent)) {
+              st.textContent = tVal + "%";
+            }
+          });
+        }
+        return r;
+      };
+      wrapped.__v366EffWrapped = true;
+      window.calculate = wrapped;
+    }
+
+    // Format Efficiency in Daily Production Report (#tpreport) without rounding
+    function formatDailyReportEff() {
+      const rep = document.getElementById("tpreport");
+      if (!rep) return;
+      rep.querySelectorAll("td, strong, span, div").forEach((el) => {
+        if (el.children.length > 0) return;
+        const txt = (el.textContent || "").trim();
+        if (/^\d+\.\d{2,}%$/.test(txt)) {
+          const prev = el.previousElementSibling?.textContent || el.parentElement?.textContent || "";
+          if (/eff/i.test(prev)) {
+            const num = parseFloat(txt);
+            if (Number.isFinite(num)) el.textContent = trunc1(num) + "%";
+          }
+        }
+      });
+    }
+    const repEl = document.getElementById("tpreport");
+    if (repEl && typeof MutationObserver !== "undefined") {
+      new MutationObserver(() => formatDailyReportEff()).observe(repEl, { childList: true, subtree: true, characterData: true });
+    }
+  }
+
+  /* --- 3. PRODUCTION SETTING -> EFFICIENCY SUB-SETTING WITH MACHINE LIST --- */
+  function patchProductionSettingMachineList() {
+    const psPage = document.getElementById("productionSettingPage") || document.getElementById("prodSettingPage");
+    if (!psPage || psPage.dataset.v366ListBuilt) return;
+
+    const machineCards = Array.from(psPage.querySelectorAll(".card, .machine-card, .setting-machine-card")).filter((c) => {
+      const txt = c.textContent || "";
+      return /L-\d{2}[A-Z]?/i.test(txt) && c.querySelector("input");
+    });
+    if (machineCards.length < 2) return;
+    psPage.dataset.v366ListBuilt = "1";
+
+    const parent = machineCards[0].parentElement;
+    const effSubBtn = document.createElement("button");
+    effSubBtn.type = "button";
+    effSubBtn.className = "v366-list-btn";
+    effSubBtn.innerHTML = '<span>⚡ Efficiency Settings (Machine List)</span><span class="v366-chev">›</span>';
+
+    const listWrap = document.createElement("div");
+    listWrap.className = "v366-list-wrap";
+    listWrap.hidden = true;
+
+    const backBar = document.createElement("div");
+    backBar.className = "v366-back-bar";
+    backBar.hidden = true;
+    backBar.innerHTML = '<button type="button" class="v366-back-btn" id="v366MachBackBtn">← Back to Machine List</button>';
+
+    parent.insertBefore(effSubBtn, machineCards[0]);
+    parent.insertBefore(backBar, machineCards[0]);
+    parent.insertBefore(listWrap, machineCards[0]);
+
+    function showMachineList() {
+      machineCards.forEach((c) => (c.hidden = true));
+      backBar.hidden = true;
+      listWrap.hidden = false;
+      effSubBtn.hidden = false;
+    }
+
+    function openMachineCard(card) {
+      machineCards.forEach((c) => (c.hidden = c !== card));
+      listWrap.hidden = true;
+      effSubBtn.hidden = true;
+      backBar.hidden = false;
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    machineCards.forEach((card, i) => {
+      card.hidden = true;
+      const head = card.querySelector("h2, h3, h4, b, strong");
+      const mMatch = (head?.textContent || card.textContent || "").match(/L-\d{2}[A-Z]?/i);
+      const title = head ? head.textContent.trim() : (mMatch ? "Machine " + mMatch[0] : "Machine #" + (i + 1));
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "v366-list-btn";
+      btn.innerHTML = "<span>⚙️ " + title + '</span><span class="v366-chev">›</span>';
+      btn.onclick = () => openMachineCard(card);
+      listWrap.appendChild(btn);
+    });
+
+    effSubBtn.onclick = () => {
+      listWrap.hidden = !listWrap.hidden;
+    };
+    backBar.querySelector("#v366MachBackBtn").onclick = showMachineList;
+  }
+
+  /* --- 4. ADMIN PANEL -> SETTINGS-STYLE CLICKABLE LIST + ON-DEMAND REFRESH --- */
+  function patchAdminPanelListView() {
+    const ap = document.getElementById("adminPage");
+    if (!ap || ap.dataset.v366AdminListBuilt) return;
+
+    const cards = Array.from(ap.children).filter((el) => el.classList && el.classList.contains("card"));
+    if (cards.length < 2) return;
+    ap.dataset.v366AdminListBuilt = "1";
+
+    const refreshBtn = document.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.id = "v366AdminRefreshCloudBtn";
+    refreshBtn.className = "v366-refresh-cloud-btn";
+    refreshBtn.textContent = "↻ Refresh Cloud (On-Demand Sync)";
+    refreshBtn.onclick = async () => {
+      const bridge = window.NARFirebaseBridge;
+      if (!bridge?.adminHydrateAllData) return alert("Firebase Bridge লোড হয়নি।");
+      refreshBtn.textContent = "⏳ Connecting & Syncing...";
+      refreshBtn.disabled = true;
+      try {
+        window.__v366AllowAdminHydrate = true;
+        const data = await bridge.adminHydrateAllData(true);
+        window.__v366AllowAdminHydrate = false;
+        if (data?.meta) {
+          localStorage.setItem("nar_remote_meta_cache", JSON.stringify(data.meta));
+          window.dispatchEvent(new CustomEvent("nar-meta-updated", { detail: data.meta }));
+        }
+        if (typeof window.renderAdminPanel === "function") window.renderAdminPanel();
+        refreshBtn.textContent = "✓ Cloud Refreshed (Auto-Disconnect)";
+        setTimeout(() => { refreshBtn.textContent = "↻ Refresh Cloud (On-Demand Sync)"; }, 2500);
+      } catch (e) {
+        window.__v366AllowAdminHydrate = false;
+        refreshBtn.textContent = "↻ Refresh Cloud (On-Demand Sync)";
+        alert(e?.message || "Refresh ব্যর্থ হয়েছে।");
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    };
+
+    const backBar = document.createElement("div");
+    backBar.className = "v366-back-bar";
+    backBar.hidden = true;
+    backBar.innerHTML = '<button type="button" class="v366-back-btn" id="v366AdminBackBtn">← Back to Admin Panel</button>';
+
+    const listWrap = document.createElement("div");
+    listWrap.id = "v366AdminListWrap";
+    listWrap.className = "v366-list-wrap";
+
+    ap.insertBefore(refreshBtn, cards[0]);
+    ap.insertBefore(backBar, cards[0]);
+    ap.insertBefore(listWrap, cards[0]);
+
+    function showAdminList() {
+      cards.forEach((c) => (c.hidden = true));
+      backBar.hidden = true;
+      listWrap.hidden = false;
+      refreshBtn.hidden = false;
+    }
+
+    function openAdminCard(card) {
+      cards.forEach((c) => (c.hidden = c !== card));
+      listWrap.hidden = true;
+      refreshBtn.hidden = true;
+      backBar.hidden = false;
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    cards.forEach((card, idx) => {
+      card.hidden = true;
+      const head = card.querySelector("h2, h3, h4");
+      const title = head ? head.textContent.trim() : "Admin Option " + (idx + 1);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "v366-list-btn";
+      btn.innerHTML = "<span>" + title + '</span><span class="v366-chev">›</span>';
+      btn.onclick = () => openAdminCard(card);
+      listWrap.appendChild(btn);
+    });
+
+    backBar.querySelector("#v366AdminBackBtn").onclick = showAdminList;
+    window.__v366CloseAdminCardIfOpen = () => {
+      if (!backBar.hidden) { showAdminList(); return true; }
+      return false;
+    };
+
+    // Disconnect Firestore shortly after leaving Admin Panel
+    const origOpenSetting = window.openSettingPage;
+    if (typeof origOpenSetting === "function" && !origOpenSetting.__v366DiscWrapped) {
+      const wrapped = function (pageId) {
+        if (pageId !== "adminPage") {
+          showAdminList();
+          window.NARFirebaseBridge?.scheduleDisconnect?.(3000);
+        }
+        return origOpenSetting.apply(this, arguments);
+      };
+      wrapped.__v366DiscWrapped = true;
+      window.openSettingPage = wrapped;
+    }
+  }
+
+  /* --- 5. PRODUCTION PAGE: REASON PERSISTENCE UNTIL RESET --- */
+  function patchReasonPersistence() {
+    const prod = document.getElementById("production");
+    if (!prod) return;
+
+    function getReasonFields() {
+      return Array.from(prod.querySelectorAll('textarea, input[type="text"]')).filter((el) =>
+        /reason/i.test((el.id || "") + " " + (el.name || "") + " " + (el.placeholder || ""))
+      );
+    }
+
+    function saveReasons() {
+      const data = {};
+      getReasonFields().forEach((el, i) => {
+        data[el.id || "r_" + i] = el.value || "";
+      });
+      try { localStorage.setItem(REASON_DRAFT_KEY, JSON.stringify(data)); } catch (_) {}
+    }
+
+    function restoreReasons() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(REASON_DRAFT_KEY) || "null");
+        if (!saved) return;
+        getReasonFields().forEach((el, i) => {
+          const k = el.id || "r_" + i;
+          if (saved[k] && !el.value) el.value = saved[k];
+        });
+      } catch (_) {}
+    }
+
+    prod.addEventListener("input", (e) => {
+      if (e.target && /reason/i.test((e.target.id || "") + " " + (e.target.placeholder || ""))) {
+        saveReasons();
+      }
+    });
+    restoreReasons();
+
+    const origReset = window.resetForm;
+    if (typeof origReset === "function" && !origReset.__v366ReasonReset) {
+      const wrapped = function () {
+        getReasonFields().forEach((el) => (el.value = ""));
+        try { localStorage.removeItem(REASON_DRAFT_KEY); } catch (_) {}
+        return origReset.apply(this, arguments);
+      };
+      wrapped.__v366ReasonReset = true;
+      window.resetForm = wrapped;
+    }
+  }
+
+  /* --- 6. SAVED FILES: DATE FORMAT DAY/MONTH/YEAR (DD/MM/YYYY) --- */
+  function toDMY(dateStr) {
+    if (!dateStr) return "";
+    // Convert M/D/YYYY or MM/DD/YYYY (with optional time) -> DD/MM/YYYY
+    return String(dateStr).replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (_, m, d, y) => {
+      return String(d).padStart(2, "0") + "/" + String(m).padStart(2, "0") + "/" + y;
+    });
+  }
+
+  function patchSavedFilesDateFormat() {
+    const origRender = window.renderHistory;
+    if (typeof origRender === "function" && !origRender.__v366DateWrapped) {
+      const wrapped = function () {
+        const res = origRender.apply(this, arguments);
+        const list = document.getElementById("historyList");
+        if (list) {
+          list.querySelectorAll(".saved-report-info b, .saved-report-info small").forEach((el) => {
+            el.textContent = toDMY(el.textContent);
+          });
+        }
+        return res;
+      };
+      wrapped.__v366DateWrapped = true;
+      window.renderHistory = wrapped;
+      window.renderHistory();
+    }
+  }
+
+  /* --- 7. REAL-TIME TEMPERATURE (LEFT OF LOGO IN GOOD MORNING PANEL) --- */
+  function weatherIcon(code) {
+    const c = Number(code);
+    if (c === 0) return "☀️";
+    if (c <= 3) return "⛅";
+    if (c <= 48) return "🌫️";
+    if (c <= 67) return "🌧️";
+    if (c <= 82) return "🌦️";
+    return "⛈️";
+  }
+
+  function initLiveTemperature() {
+    const home = document.getElementById("home");
+    if (!home || document.getElementById("v366WeatherPill")) return;
+
+    // Find logo inside Good Morning / greeting panel
+    const greetPanel =
+      home.querySelector(".tp-greeting-card, .greeting-card, .good-morning-card, .tp-welcome-banner, .tp-home-hero") ||
+      Array.from(home.querySelectorAll("div, section")).find((el) => /good\s+(morning|afternoon|evening|night)/i.test(el.textContent || "") && el.querySelector("img, svg"));
+    if (!greetPanel) return;
+
+    const logo = greetPanel.querySelector("img, .tp-logo, .brand-logo");
+    if (!logo || !logo.parentElement) return;
+
+    const pill = document.createElement("span");
+    pill.id = "v366WeatherPill";
+    pill.className = "v366-weather-pill";
+    pill.textContent = "--°C";
+
+    // Show cached temperature immediately
+    try {
+      const cached = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || "null");
+      if (cached && cached.temp != null) {
+        pill.textContent = cached.icon + " " + Math.round(cached.temp) + "°C";
+      }
+    } catch (_) {}
+
+    logo.parentElement.insertBefore(pill, logo);
+
+    async function fetchTemp(lat, lon) {
+      if (navigator.onLine === false) return;
+      try {
+        const url =
+          "https://api.open-meteo.com/v1/forecast?latitude=" + lat +
+          "&longitude=" + lon + "&current=temperature_2m,weather_code&timezone=auto";
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const j = await res.json();
+        const t = j?.current?.temperature_2m;
+        const wc = j?.current?.weather_code;
+        if (t != null) {
+          const ico = weatherIcon(wc);
+          pill.textContent = ico + " " + Math.round(t) + "°C";
+          localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ temp: t, icon: ico, ts: Date.now() }));
+        }
+      } catch (_) {}
+    }
+
+    // Default Palash/Dhaka coordinates; uses device GPS if permitted
+    fetchTemp(23.95, 90.63);
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => fetchTemp(pos.coords.latitude.toFixed(3), pos.coords.longitude.toFixed(3)),
+        () => {},
+        { timeout: 5000, maximumAge: 600000 }
+      );
+    }
+  }
+
+  /* --- STRICT ON-DEMAND GUARD: STOP BACKGROUND ADMIN HYDRATION --- */
+  function guardBackgroundAdminHydrate() {
+    const bridge = window.NARFirebaseBridge;
+    if (!bridge || bridge.__v366StrictGuard || typeof bridge.adminHydrateAllData !== "function") return;
+    bridge.__v366StrictGuard = true;
+    const prev = bridge.adminHydrateAllData.bind(bridge);
+    bridge.adminHydrateAllData = async function () {
+      if (!window.__v366AllowAdminHydrate) return null;
+      return prev.apply(this, arguments);
+    };
+  }
+
+  /* --- HARDWARE BACK SUPPORT FOR ADMIN LIST --- */
+  function patchV366Back() {
+    const orig = window.narHandleHardwareBack;
+    if (typeof orig === "function" && !orig.__v366BackWrapped) {
+      const wrapped = function () {
+        if (typeof window.__v366CloseAdminCardIfOpen === "function" && window.__v366CloseAdminCardIfOpen()) {
+          return;
+        }
+        return orig.apply(this, arguments);
+      };
+      wrapped.__v366BackWrapped = true;
+      window.narHandleHardwareBack = wrapped;
+    }
+  }
+
+  function bootV366() {
+    injectV366Styles();
+    enforceDefaultAnimOff();
+    patchEfficiencyTrunc1();
+    patchProductionSettingMachineList();
+    patchAdminPanelListView();
+    patchReasonPersistence();
+    patchSavedFilesDateFormat();
+    initLiveTemperature();
+    guardBackgroundAdminHydrate();
+    patchV366Back();
+  }
+
+  setTimeout(bootV366, 250);
+  setTimeout(bootV366, 1200);
+  window.addEventListener("nar-firebase-ready", guardBackgroundAdminHydrate);
+})();
