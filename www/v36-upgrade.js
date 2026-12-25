@@ -991,3 +991,330 @@
   setTimeout(bootV368, 1000);
   window.addEventListener("nar-firebase-ready", hookNavigationAndGuards);
 })();
+/* === V36.9 Complete Append Patch (Keep Everything Above) === */
+(function () {
+  "use strict";
+  if (window.__v369CompletePatch) return;
+  window.__v369CompletePatch = true;
+
+  const SAVED_CREDS_KEY = "narSavedLoginCreds_v36";
+  const EFF_RULE_KEY = "narEffRuleMode_v36";
+  const EFF_LOCK_KEY = "narEffDec1Locked_v369";
+
+  function trunc1(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "0.0";
+    return (Math.trunc(n * 10) / 10).toFixed(1);
+  }
+
+  function normLine(code) {
+    return String(code || "").toUpperCase().replace("L-011F", "L-11F").trim();
+  }
+
+  /* 1. Missing helper used by V36.8 fixEffReportText */
+  function readActualRunHoursByLine() {
+    const map = {};
+    const root = document.getElementById("tpreport") || document;
+    root.querySelectorAll("input").forEach((inp) => {
+      const val = String(inp.value || "").trim();
+      if (!val || !/^\d+(?:\.\d+)?$/.test(val)) return;
+      const id = String(inp.id || "");
+      const ph = String(inp.placeholder || "");
+      if (/planned/i.test(id + " " + ph)) return;
+      const row = inp.closest(".tp-data-row, .tp-eff-row, .tp-eff-line, tr, div");
+      const lbl = row ? (row.querySelector("label")?.textContent || row.textContent || "") : "";
+      if (!/(actual|run\s*h|run\s*hour|runhr|actrun)/i.test(id + " " + ph + " " + lbl)) return;
+      const scope = inp.closest("[data-line], .tp-eff-line, .tp-eff-card, .tp-product-card") || row?.parentElement;
+      const m = (id + " " + (scope?.getAttribute?.("data-line") || "") + " " + (scope?.textContent || "")).match(/L-\d{2,3}[A-Z]?/i);
+      if (m) map[normLine(m[0])] = val;
+    });
+    return map;
+  }
+  window.readActualRunHoursByLine = readActualRunHoursByLine;
+
+  /* 2. Efficiency default = dec1 + reset lock */
+  function enforceDec1(force) {
+    try {
+      if (force || !localStorage.getItem(EFF_LOCK_KEY)) {
+        localStorage.setItem(EFF_RULE_KEY, "dec1");
+        localStorage.setItem(EFF_LOCK_KEY, "1");
+      }
+    } catch (_) {}
+
+    const sel = document.getElementById("effRuleMode");
+    if (sel) {
+      const optFloor = sel.querySelector('option[value="floor"]');
+      const optDec1 = sel.querySelector('option[value="dec1"]');
+      if (optFloor) optFloor.textContent = "দশমিকের পর সব বাদ (94.87% → 94%)";
+      if (optDec1) optDec1.textContent = "দশমিকের পর ১ ঘর, রাউন্ড ছাড়া (Default: 94.87% → 94.8%)";
+      if (force || sel.value !== "dec1") {
+        sel.value = "dec1";
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (typeof window.narOnEffQuickControlChange === "function") {
+        try { window.narOnEffQuickControlChange(); } catch (_) {}
+      }
+    }
+  }
+
+  function hookEffReset() {
+    const orig = window.narResetEffConfig;
+    if (typeof orig === "function" && !orig.__v369Reset) {
+      const w = function () {
+        const r = orig.apply(this, arguments);
+        setTimeout(() => enforceDec1(true), 30);
+        return r;
+      };
+      w.__v369Reset = true;
+      window.narResetEffConfig = w;
+    }
+  }
+
+  /* 3. Safe C-Shift Efficiency Planned Hours = Actual Run Hours */
+  function fixEffReportTextSafe(raw) {
+    if (!raw || typeof raw !== "string") return raw;
+    const boxMap = readActualRunHoursByLine();
+    const isDec1 = (document.getElementById("effRuleMode")?.value || "dec1") === "dec1";
+
+    return raw.split(/\n{2,}/).map((blk) => {
+      const lm = blk.match(/L-\d{2,3}[A-Z]?/i);
+      const key = lm ? normLine(lm[0]) : "";
+      const am = blk.match(/Actual\s*Run\s*(?:Hours?|Hrs?|Time)?\s*[:=\-]\s*([0-9]+(?:\.[0-9]+)?)/i);
+      const actualVal = (key && boxMap[key]) || (am && am[1]) || "";
+      let out = blk;
+
+      if (actualVal) {
+        out = out.replace(
+          /(Planned\s*(?:Hours?|Hrs?|Time(?:\s*\(Auto\))?)\s*[:=\-]\s*)([^\n\r]+)/gi,
+          (_, pre, oldV) => {
+            const u = oldV.match(/\b(hrs?|hours?|h)\b/i);
+            return pre + actualVal + (u ? " " + u[1] : "");
+          }
+        );
+      }
+
+      if (isDec1) {
+        out = out.replace(/(Efficiency\s*[:=\-]\s*)(\d+(?:\.\d+)?)%/gi, (_, pre, num) => {
+          const n = parseFloat(num);
+          return Number.isFinite(n) ? pre + trunc1(n) + "%" : _;
+        });
+      }
+      return out;
+    }).join("\n\n");
+  }
+
+  function hookEffPreviewAndShare() {
+    const pre = document.getElementById("tpEffPreviewText");
+    if (pre && typeof MutationObserver !== "undefined" && !pre.__v369Obs) {
+      pre.__v369Obs = true;
+      let busy = false;
+      new MutationObserver(() => {
+        if (busy) return;
+        const cur = pre.textContent || "";
+        const nxt = fixEffReportTextSafe(cur);
+        if (nxt !== cur) {
+          busy = true;
+          pre.textContent = nxt;
+          setTimeout(() => { busy = false; }, 25);
+        }
+      }).observe(pre, { childList: true, characterData: true, subtree: true });
+    }
+
+    const origShare = window.shareTPEffReport;
+    if (typeof origShare === "function" && !origShare.__v369Share) {
+      const w = function () {
+        const el = document.getElementById("tpEffPreviewText");
+        if (el && el.textContent && el.textContent.trim()) {
+          const fixed = fixEffReportTextSafe(el.textContent);
+          el.textContent = fixed;
+          window.open("https://wa.me/?text=" + encodeURIComponent(fixed), "_blank");
+          return;
+        }
+        return origShare.apply(this, arguments);
+      };
+      w.__v369Share = true;
+      window.shareTPEffReport = w;
+    }
+  }
+
+  /* 4. Restore #v36SavePwModal popup + save + autofill */
+  function ensureSavePwModalDom() {
+    let modal = document.getElementById("v36SavePwModal");
+    if (modal) return modal;
+    modal = document.createElement("div");
+    modal.id = "v36SavePwModal";
+    modal.hidden = true;
+    modal.innerHTML =
+      '<div class="v36-savepw-box">' +
+      '<h3 style="margin:0 0 6px;font-size:17px;font-weight:900">🔐 Save Password?</h3>' +
+      '<p style="margin:0 0 10px;font-size:12.5px;color:#334155">পরের বার সহজে লগইন করতে এই অ্যাকাউন্ট সেভ করবেন?</p>' +
+      '<div class="v36-savepw-preview" id="v36SavePwPreview"></div>' +
+      '<div class="v36-savepw-btns">' +
+      '<button type="button" class="v36-btn-save" id="v36SavePwYes">Save</button>' +
+      '<button type="button" class="v36-btn-no" id="v36SavePwNo">No Thanks</button>' +
+      "</div></div>";
+    document.body.appendChild(modal);
+    return modal;
+  }
+
+  function readCreds() {
+    try { return JSON.parse(localStorage.getItem(SAVED_CREDS_KEY) || "null"); } catch (_) { return null; }
+  }
+
+  function applyAutofill() {
+    const saved = readCreds();
+    if (!saved || !saved.pass) return;
+    document.querySelectorAll('input[type="password"]').forEach((pw) => {
+      if (pw.value || pw.id === "v36OldPw" || pw.id === "v36NewPw" || pw.id === "v36ConfirmPw") return;
+      const scope = pw.closest("form, .card, .modal, div") || document;
+      const userInp = scope.querySelector('input[type="email"], input[type="text"], input[type="tel"]');
+      if (userInp && !userInp.value && saved.user) {
+        userInp.value = saved.user;
+        userInp.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      pw.value = saved.pass;
+      pw.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  function hookSavePw() {
+    const modal = ensureSavePwModalDom();
+    if (!modal.__v369Wired) {
+      modal.__v369Wired = true;
+      modal.addEventListener("click", (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        const id = btn.id || "";
+        const txt = (btn.textContent || "").toLowerCase();
+        if (id === "v36SavePwYes" || /save|yes|ok|confirm|সেভ|হ্যাঁ/.test(txt)) {
+          try {
+            localStorage.setItem(SAVED_CREDS_KEY, JSON.stringify({
+              user: modal.dataset.v36User || "",
+              pass: modal.dataset.v36Pass || ""
+            }));
+          } catch (_) {}
+        }
+        modal.hidden = true;
+        modal.classList.add("hidden");
+        modal.style.display = "none";
+      });
+    }
+
+    function openFor(passInp, scope) {
+      if (!passInp || !passInp.value) return;
+      const p = String(passInp.value);
+      const userInp = (scope || document).querySelector('input[type="email"], input[type="text"], input[type="tel"]');
+      const u = userInp ? String(userInp.value || "").trim() : "";
+      const saved = readCreds();
+      if (saved && saved.user === u && saved.pass === p) return;
+      setTimeout(() => {
+        modal.dataset.v36User = u;
+        modal.dataset.v36Pass = p;
+        const prev = document.getElementById("v36SavePwPreview");
+        if (prev) prev.textContent = (u || "Account") + " • " + "•".repeat(Math.min(p.length, 10));
+        modal.hidden = false;
+        modal.classList.remove("hidden");
+        modal.style.display = "flex";
+      }, 650);
+    }
+
+    if (!document.__v369PwHooked) {
+      document.__v369PwHooked = true;
+      document.addEventListener("submit", (e) => {
+        const form = e.target;
+        if (!form || !form.querySelector) return;
+        const pw = form.querySelector('input[type="password"]');
+        if (pw && pw.value && !/^v36(Old|New|Confirm)Pw$/.test(pw.id || "")) openFor(pw, form);
+      }, true);
+
+      document.addEventListener("click", (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+        const t = (btn.textContent || "").toLowerCase();
+        if (!/login|sign\s*in|লগইন/.test(t)) return;
+        const scope = btn.closest("form, .card, .modal, section, div") || document;
+        const pw = scope.querySelector('input[type="password"]');
+        if (pw && pw.value && !/^v36(Old|New|Confirm)Pw$/.test(pw.id || "")) openFor(pw, scope);
+      }, true);
+    }
+
+    applyAutofill();
+  }
+
+  /* 5. Restore My Account Change Password card & Saved Files filter */
+  function ensureAccountAndFilters() {
+    const acc = document.getElementById("myAccountPage");
+    if (acc && !document.getElementById("v36ChangePwCard") && !acc.querySelector('[id*="changePw" i], [id*="ChangePw" i]')) {
+      const card = document.createElement("div");
+      card.id = "v36ChangePwCard";
+      card.className = "card";
+      card.innerHTML =
+        "<h2>🔒 Change Password</h2>" +
+        '<div style="display:grid;gap:8px">' +
+        '<input id="v36OldPw" type="password" placeholder="Old Password" autocomplete="current-password">' +
+        '<input id="v36NewPw" type="password" placeholder="New Password" autocomplete="new-password">' +
+        '<input id="v36ConfirmPw" type="password" placeholder="Confirm New Password" autocomplete="new-password">' +
+        '<button type="button" class="primary" id="v36ChangePwBtn">Update Password</button>' +
+        '<p class="note" id="v36ChangePwMsg"></p></div>';
+      acc.appendChild(card);
+
+      document.getElementById("v36ChangePwBtn").onclick = async () => {
+        const oldEl = document.getElementById("v36OldPw");
+        const newEl = document.getElementById("v36NewPw");
+        const cnfEl = document.getElementById("v36ConfirmPw");
+        const msgEl = document.getElementById("v36ChangePwMsg");
+        const o = oldEl.value || "", n = newEl.value || "", c = cnfEl.value || "";
+        if (!o || n.length < 6 || n !== c) {
+          msgEl.textContent = "পাসওয়ার্ড ঠিকমতো দিন (কমপক্ষে ৬ অক্ষর ও মিল থাকতে হবে)।";
+          return;
+        }
+        try {
+          await window.NARFirebaseBridge?.changeUserPassword?.(o, n);
+          oldEl.value = newEl.value = cnfEl.value = "";
+          msgEl.textContent = "✓ পাসওয়ার্ড আপডেট হয়েছে!";
+        } catch (err) {
+          msgEl.textContent = err?.message || "পাসওয়ার্ড পরিবর্তন ব্যর্থ হয়েছে।";
+        }
+      };
+    }
+
+    const panel = document.getElementById("savedReportsPanel");
+    const list = document.getElementById("historyList");
+    if (panel && list && !document.getElementById("v36SavedFilterBar")) {
+      const lines = Array.isArray(window.lines) && window.lines.length
+        ? window.lines
+        : ["L-05B", "L-06B", "L-07B", "L-07", "L-08", "L-09", "L-01F", "L-02F", "L-11F", "L-06F", "L-05F"];
+      const bar = document.createElement("div");
+      bar.id = "v36SavedFilterBar";
+      bar.className = "v36-filter-bar";
+      bar.innerHTML =
+        '<input id="v36SavedSearch" type="search" placeholder="🔍 Date বা Line সার্চ...">' +
+        '<select id="v36SavedMachineFilter"><option value="ALL">All Machines</option>' +
+        lines.map((l) => `<option value="${l}">${l}</option>`).join("") +
+        "</select>";
+      panel.insertBefore(bar, list);
+
+      const run = () => {
+        const q = (document.getElementById("v36SavedSearch")?.value || "").trim().toLowerCase();
+        const m = document.getElementById("v36SavedMachineFilter")?.value || "ALL";
+        list.querySelectorAll(".saved-report-row").forEach((r) => {
+          const t = (r.textContent || "").toLowerCase();
+          r.style.display = (!q || t.includes(q)) && (m === "ALL" || t.includes(m.toLowerCase())) ? "" : "none";
+        });
+      };
+      document.getElementById("v36SavedSearch").addEventListener("input", run);
+      document.getElementById("v36SavedMachineFilter").addEventListener("change", run);
+    }
+  }
+
+  function boot() {
+    enforceDec1(false);
+    hookEffReset();
+    hookEffPreviewAndShare();
+    hookSavePw();
+    ensureAccountAndFilters();
+  }
+
+  setTimeout(boot, 250);
+  setTimeout(boot, 1200);
+})();
