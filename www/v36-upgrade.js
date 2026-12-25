@@ -654,8 +654,6 @@
 
   /* ========================================================================
      1C. PRODUCTION PAGE: CIP START/STOP + CIP INCLUDED MINUTE + COUNTER REORDER
-         Row 3: [CIP Start | CIP Stop]  |  [CIP Included Minute]
-         Row 4: [Old Counter]           |  [Counter (Current)]
      ======================================================================== */
   function calcTimeDiffMins(startStr, stopStr) {
     if (!startStr || !stopStr) return null;
@@ -681,11 +679,9 @@
     const speedWrap = document.getElementById("speedWrap");
     if (!grid || !cipCell || !oldCell || !curCell) return;
 
-    // Rename CIP label cleanly
     const cipLabel = cipCell.querySelector("label");
     if (cipLabel) cipLabel.textContent = "CIP Included Minute";
 
-    // Create side-by-side CIP Start & CIP Stop cell
     const cipTimeCell = document.createElement("div");
     cipTimeCell.id = "v36CipTimeCell";
     cipTimeCell.className = "v36-cip-time-cell";
@@ -701,10 +697,6 @@
       "  </div>" +
       "</div>";
 
-    // Reorder cells cleanly:
-    // Row 3 Left: CIP Start & CIP Stop | Row 3 Right: CIP Included Minute
-    // Row 4 Left: Old Counter          | Row 4 Right: Counter (Current)
-    // Row 5 (Dual speed only): Machine Speed
     grid.insertBefore(cipTimeCell, cipCell);
     grid.appendChild(oldCell);
     grid.appendChild(curCell);
@@ -747,7 +739,6 @@
     stopEl.addEventListener("input", onCipTimeChange);
     stopEl.addEventListener("change", onCipTimeChange);
 
-    // Restore saved CIP start/stop draft
     try {
       const saved = JSON.parse(localStorage.getItem(CIP_TIMES_DRAFT_KEY) || "null");
       if (saved && typeof saved === "object") {
@@ -760,7 +751,6 @@
       }
     } catch (_) {}
 
-    // Clear CIP Start & Stop when Reset is clicked
     const origReset = window.resetForm;
     if (typeof origReset === "function" && !origReset.__v36CipResetWrapped) {
       const wrappedReset = function () {
@@ -775,7 +765,7 @@
   }
 
   /* ========================================================================
-     1D. FULLSCREEN PDF PHOTO ZOOM LIGHTBOX (BUTTONS + PINCH + DOUBLE-TAP)
+     1D. FULLSCREEN PDF PHOTO ZOOM LIGHTBOX
      ======================================================================== */
   let pzScale = 1;
   let pzBaseWidth = 320;
@@ -818,7 +808,6 @@
     valBtn.onclick = () => applyZoom(1);
     document.getElementById("v36PzClose").onclick = () => { m.hidden = true; };
 
-    // Double-tap zoom toggle
     let lastTap = 0;
     img.addEventListener("touchend", (e) => {
       if (e.touches.length > 0) return;
@@ -831,7 +820,6 @@
     });
     img.addEventListener("dblclick", () => applyZoom(pzScale > 1.3 ? 1 : 2.2));
 
-    // Two-finger pinch-to-zoom
     let pinchStartDist = 0;
     let pinchStartScale = 1;
     stage.addEventListener("touchstart", (e) => {
@@ -1031,7 +1019,7 @@
   }
 
   /* ========================================================================
-     3. TERMS & CONDITIONS + PRIVACY POLICY MODAL (BN / EN + AGREE & GO BACK)
+     3. TERMS & CONDITIONS + PRIVACY POLICY MODAL
      ======================================================================== */
   let legalState = { type: "terms", source: "settings", lang: localStorage.getItem(LEGAL_LANG_KEY) || "bn" };
 
@@ -1137,7 +1125,7 @@
   }
 
   /* ========================================================================
-     4. WELCOME PAGE: SIGN UP T&C, REGISTERED FORGOT PASSWORD & GOOGLE MAINT
+     4. WELCOME PAGE: SIGN UP T&C, FORGOT PASSWORD & GOOGLE MAINTENANCE
      ======================================================================== */
   function patchWelcomePage() {
     const sv = document.getElementById("welcomeSignupView");
@@ -1284,8 +1272,7 @@
   }
 
   /* ========================================================================
-     5. SETTINGS: TERMS & PRIVACY BEFORE ABOUT + MY ACCOUNT CHANGE PASSWORD
-        + DEFAULT '0' AUTO-CLEAR ON FOCUS/TYPING
+     5. SETTINGS: TERMS & PRIVACY + CHANGE PASSWORD + '0' AUTO-CLEAR
      ======================================================================== */
   function patchSettingsPage() {
     const home = document.getElementById("settingsHome");
@@ -1564,7 +1551,7 @@
   }
 
   /* ========================================================================
-     7. TOTAL STOP TIME EXTRA COUNTER (0 + "+05 min" UNDERNEATH)
+     7. TOTAL STOP TIME EXTRA COUNTER
      ======================================================================== */
   function computeExtraRunMin(r) {
     if (!r) return 0;
@@ -1666,7 +1653,7 @@
   }
 
   /* ========================================================================
-     9. SAVED FILES: SEARCH BOX + MACHINE FILTER (SIDE-BY-SIDE)
+     9. SAVED FILES: SEARCH BOX + MACHINE FILTER
      ======================================================================== */
   function patchSavedFilesSearchAndFilter() {
     const panel = document.getElementById("savedReportsPanel");
@@ -1769,8 +1756,7 @@
   }
 
   /* ========================================================================
-     10. PDF VIEWER: MULTIPLE "+ ADD NOTE" + PHOTOS (TAP TO ZOOM IN/OUT)
-         + EXTRA STOP TIME (+05 min) + ANDROID PRINT SUPPORT
+     10. PDF VIEWER: MULTIPLE "+ ADD NOTE" + PHOTOS (ZOOM) + ANDROID PRINT
      ======================================================================== */
   function dataUrlToBlob(dataUrl) {
     const parts = String(dataUrl).split(",");
@@ -2196,7 +2182,6 @@
 
   /* ========================================================================
      12. ADMIN PANEL: GLOBAL & PER-USER SYNC, USER PDF REPORTS, LIVE LEGAL
-         EDITOR, REAL-TIME onSnapshot & PERMANENT CLOUD PERSISTENCE
      ======================================================================== */
   function ensureAdminReportsModal() {
     if (document.getElementById("v36AdminReportsModal")) return;
@@ -2425,7 +2410,7 @@
   };
 
   /* ========================================================================
-     13. PERMANENT ADMIN PERSISTENCE + REAL-TIME onSnapshot + APP CONTROL FIX
+     13. PERMANENT ADMIN PERSISTENCE + APP CONTROL FIX
      ======================================================================== */
   function readSavedAppControl() {
     let ctrl = {}, meta = {};
@@ -2585,7 +2570,6 @@
       if (list[0]) window.NARFirebaseBridge?.submitSupportComplaintToCloud?.(list[0]).catch(() => {});
     });
 
-    // Permanent App Control & APK Download URL Save + Update Sync
     window.saveAppControl = async function () {
       const version = (document.getElementById("adminAppVersion")?.value || "1.2.0").trim();
       const maintenance = (document.getElementById("adminMaintenance")?.value || "off").trim();
@@ -2822,6 +2806,7 @@
     setTimeout(initV36, 80);
   }
 })();
+
 /* === V36.3: Set Installed App Version to 1.3.2 & Sync Update Box === */
 (function () {
   "use strict";
@@ -2912,16 +2897,17 @@
     setTimeout(initVersionPatch, 200);
   }
 })();
+
 /* === V36.4: Firebase Read-Saver & Duplicate/Deny Protection === */
 (function () {
   "use strict";
   if (window.__v36ReadSaverInit) return;
   window.__v36ReadSaverInit = true;
 
-  const META_COOLDOWN_MS = 5 * 60 * 1000;   // 5 min cooldown (onSnapshot handles live updates)
-  const PREM_COOLDOWN_MS = 5 * 60 * 1000;   // 5 min cooldown
-  const ADMIN_COOLDOWN_MS = 5 * 60 * 1000;  // 5 min cooldown
-  const USERS_COOLDOWN_MS = 2 * 60 * 1000;  // 2 min cooldown (manual Refresh bypasses this)
+  const META_COOLDOWN_MS = 5 * 60 * 1000;
+  const PREM_COOLDOWN_MS = 5 * 60 * 1000;
+  const ADMIN_COOLDOWN_MS = 5 * 60 * 1000;
+  const USERS_COOLDOWN_MS = 2 * 60 * 1000;
 
   let lastUid = null;
   let lastMetaAt = 0, lastMetaVal = null, inflightMeta = null;
@@ -2951,109 +2937,77 @@
     if (!bridge || bridge.__v36ReadSaverApplied) return;
     bridge.__v36ReadSaverApplied = true;
 
-    // 1. Throttle & deduplicate fetchRemoteMeta
     if (typeof bridge.fetchRemoteMeta === "function") {
       const origMeta = bridge.fetchRemoteMeta.bind(bridge);
       bridge.fetchRemoteMeta = async function (force) {
         const now = Date.now();
-        if (!force && lastMetaVal && now - lastMetaAt < META_COOLDOWN_MS) {
-          return lastMetaVal;
-        }
+        if (!force && lastMetaVal && now - lastMetaAt < META_COOLDOWN_MS) return lastMetaVal;
         if (inflightMeta) return inflightMeta;
         inflightMeta = origMeta().then((res) => {
           if (res) { lastMetaVal = res; lastMetaAt = Date.now(); }
           inflightMeta = null;
           return res;
-        }).catch((err) => {
-          inflightMeta = null;
-          throw err;
-        });
+        }).catch((err) => { inflightMeta = null; throw err; });
         return inflightMeta;
       };
     }
 
-    // 2. Throttle & deduplicate getPremiumStatus
     if (typeof bridge.getPremiumStatus === "function") {
       const origPrem = bridge.getPremiumStatus.bind(bridge);
       bridge.getPremiumStatus = async function (force) {
         checkUidChanged(bridge);
         const now = Date.now();
-        if (force !== true && lastPremVal && now - lastPremAt < PREM_COOLDOWN_MS) {
-          return lastPremVal;
-        }
+        if (force !== true && lastPremVal && now - lastPremAt < PREM_COOLDOWN_MS) return lastPremVal;
         if (inflightPrem) return inflightPrem;
         inflightPrem = origPrem.apply(this, arguments).then((res) => {
           if (res) { lastPremVal = res; lastPremAt = Date.now(); }
           inflightPrem = null;
           return res;
-        }).catch((err) => {
-          inflightPrem = null;
-          throw err;
-        });
+        }).catch((err) => { inflightPrem = null; throw err; });
         return inflightPrem;
       };
     }
 
-    // 3. Guard & throttle adminHydrateAllData (biggest read saver + stops non-admin Denies)
     if (typeof bridge.adminHydrateAllData === "function") {
       const origHydrate = bridge.adminHydrateAllData.bind(bridge);
       bridge.adminHydrateAllData = async function (force) {
         checkUidChanged(bridge);
         const u = bridge.auth?.currentUser;
-        if (!u || (typeof bridge.isAdminUser === "function" && !bridge.isAdminUser(u))) {
-          return null;
-        }
+        if (!u || (typeof bridge.isAdminUser === "function" && !bridge.isAdminUser(u))) return null;
         const now = Date.now();
-        if (!force && lastAdminVal && now - lastAdminAt < ADMIN_COOLDOWN_MS) {
-          return lastAdminVal;
-        }
+        if (!force && lastAdminVal && now - lastAdminAt < ADMIN_COOLDOWN_MS) return lastAdminVal;
         if (inflightAdmin) return inflightAdmin;
         inflightAdmin = origHydrate().then((res) => {
           if (res) {
             lastAdminVal = res;
             lastAdminAt = Date.now();
-            if (Array.isArray(res.users)) {
-              lastUsersVal = res.users;
-              lastUsersAt = Date.now();
-            }
+            if (Array.isArray(res.users)) { lastUsersVal = res.users; lastUsersAt = Date.now(); }
           }
           inflightAdmin = null;
           return res;
-        }).catch((err) => {
-          inflightAdmin = null;
-          throw err;
-        });
+        }).catch((err) => { inflightAdmin = null; throw err; });
         return inflightAdmin;
       };
     }
 
-    // 4. Guard & throttle adminListUsers (manual Refresh button resets cache)
     if (typeof bridge.adminListUsers === "function") {
       const origUsers = bridge.adminListUsers.bind(bridge);
       bridge.adminListUsers = async function (force) {
         checkUidChanged(bridge);
         const u = bridge.auth?.currentUser;
-        if (!u || (typeof bridge.isAdminUser === "function" && !bridge.isAdminUser(u))) {
-          return [];
-        }
+        if (!u || (typeof bridge.isAdminUser === "function" && !bridge.isAdminUser(u))) return [];
         const now = Date.now();
-        if (!force && lastUsersVal && now - lastUsersAt < USERS_COOLDOWN_MS) {
-          return lastUsersVal;
-        }
+        if (!force && lastUsersVal && now - lastUsersAt < USERS_COOLDOWN_MS) return lastUsersVal;
         if (inflightUsers) return inflightUsers;
         inflightUsers = origUsers().then((res) => {
           if (Array.isArray(res)) { lastUsersVal = res; lastUsersAt = Date.now(); }
           inflightUsers = null;
           return res;
-        }).catch((err) => {
-          inflightUsers = null;
-          throw err;
-        });
+        }).catch((err) => { inflightUsers = null; throw err; });
         return inflightUsers;
       };
     }
 
-    // 5. Clear relevant cache automatically after admin saves or coupon changes
     ["adminSaveAppConfig", "adminSetGlobalSync", "adminSaveLegalContent"].forEach((fn) => {
       if (typeof bridge[fn] === "function") {
         const orig = bridge[fn].bind(bridge);
@@ -3075,11 +3029,8 @@
       }
     });
 
-    // Allow manual "Refresh Cloud Users" button to bypass cooldown immediately
     document.addEventListener("click", (e) => {
-      if (e.target && e.target.closest("#v36RefreshCloudUsersBtn")) {
-        lastUsersAt = 0;
-      }
+      if (e.target && e.target.closest("#v36RefreshCloudUsersBtn")) lastUsersAt = 0;
     }, true);
 
     window.addEventListener("nar-meta-updated", (e) => {
@@ -3093,25 +3044,25 @@
   setTimeout(patchBridge, 300);
   setTimeout(patchBridge, 1200);
 })();
+
 /* ==========================================================================
-   V36.6: 9 Custom Upgrades + Strict On-Demand Firebase Alignment
+   V36.7: 6 Fixes + All V36.6 Upgrades & Strict On-Demand Firebase Alignment
    1. Default Animation OFF   2. Efficiency 1-Decimal (No Round)
-   3. Production Setting Machine List   4. Admin Panel Settings-Style List
-   5. Reason Auto-Save until Reset      6. Saved Files DD/MM/YYYY Format
-   7. Live Temperature (Good Morning)   8. Footer Bottom Gap Fix
-   9. Header Animation Tab Isolation
+   3. C-Shift Report Planned Hours = Actual Run Hours
+   4. Production Setting (Efficiency + Machines) True New-Page View
+   5. Admin Panel True New-Page View (Settings Style)
+   6. Live Temperature (Good Morning) + Footer Gap Fix + DD/MM/YYYY + Reason Save
    ========================================================================== */
 (function () {
   "use strict";
-  if (window.__v36Point6Loaded) return;
-  window.__v36Point6Loaded = true;
+  if (window.__v36Point7Loaded) return;
+  window.__v36Point7Loaded = true;
 
   const ANIM_KEY = "narAnimSettings_v36";
   const ANIM_DEF_FLAG = "narAnimDefaultOffApplied_v366";
   const REASON_DRAFT_KEY = "tpReasonDraft_v366";
   const WEATHER_CACHE_KEY = "narLiveWeather_v366";
 
-  /* --- 1. DEFAULT ALL ANIMATIONS OFF --- */
   function enforceDefaultAnimOff() {
     if (!localStorage.getItem(ANIM_DEF_FLAG)) {
       localStorage.setItem(ANIM_KEY, JSON.stringify({ home: false, others: false }));
@@ -3134,29 +3085,34 @@
     } catch (_) {}
   }
 
-  /* --- 8 & 9. CSS: HEADER ANIMATION ISOLATION, FOOTER GAP, LIST VIEWS & WEATHER --- */
-  function injectV366Styles() {
-    if (document.getElementById("v366-style")) return;
+  function injectV367Styles() {
+    if (document.getElementById("v367-style")) return;
     const st = document.createElement("style");
-    st.id = "v366-style";
+    st.id = "v367-style";
     st.textContent = `
-      /* 9. Fix Header Animation Panel leaking into Icon/Size tabs */
+      .v367-hidden,
+      .v366-list-wrap[hidden],
+      .v366-back-bar[hidden],
       #tpHeaderAnimPanel[hidden],
       #tpHeaderDesignPanel[hidden],
       #tpHeaderSizePanel[hidden] {
         display: none !important;
       }
 
-      /* 8. Footer bottom gap reduction (only a few mm below © The NAR Technologies) */
       footer, .app-footer, .tp-footer {
-        margin-bottom: 6px !important;
-        padding-bottom: 6px !important;
+        margin-bottom: 0 !important;
+        padding-bottom: 4px !important;
       }
       main.app {
-        padding-bottom: 72px !important;
+        padding-bottom: 58px !important;
+      }
+      main.app > section,
+      main.app > .page,
+      main.app > div.active {
+        padding-bottom: 4px !important;
+        margin-bottom: 0 !important;
       }
 
-      /* 3 & 4. Settings-style List Views for Admin Panel & Production Efficiency */
       .v366-list-wrap {
         display: grid;
         gap: 8px;
@@ -3195,7 +3151,9 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-bottom: 10px;
+        margin: 0 0 12px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid rgba(56, 189, 248, 0.25);
       }
       .v366-back-btn {
         padding: 8px 13px !important;
@@ -3218,51 +3176,114 @@
         margin-bottom: 10px !important;
       }
 
-      /* 7. Real-Time Temperature Pill (left of logo in Good Morning panel) */
       .v366-weather-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 4px 9px;
-        border-radius: 20px;
-        background: rgba(6, 30, 72, 0.72);
-        border: 1.2px solid rgba(56, 189, 248, 0.55);
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        padding: 4px 9px !important;
+        border-radius: 20px !important;
+        background: rgba(6, 30, 72, 0.82) !important;
+        border: 1.3px solid rgba(56, 189, 248, 0.65) !important;
         color: #e0f2fe !important;
-        font-size: 12px;
-        font-weight: 900;
-        white-space: nowrap;
-        margin-right: 7px;
-        flex: 0 0 auto;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        -webkit-text-fill-color: #e0f2fe !important;
+        font-size: 12px !important;
+        font-weight: 900 !important;
+        white-space: nowrap !important;
+        margin-right: 7px !important;
+        flex: 0 0 auto !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
+        z-index: 5 !important;
       }
       body[data-theme="arctic"] .v366-weather-pill,
       body[data-theme="champagne"] .v366-weather-pill {
-        background: #e8f2ff;
-        border-color: #93c5fd;
+        background: #e8f2ff !important;
+        border-color: #93c5fd !important;
         color: #0b3a82 !important;
+        -webkit-text-fill-color: #0b3a82 !important;
       }
     `;
     document.head.appendChild(st);
   }
 
-  /* --- 2. EFFICIENCY: 1 DECIMAL PLACE WITHOUT ROUNDING (TRUNCATE) --- */
   function trunc1(val) {
     const n = Number(val);
     if (!Number.isFinite(n)) return "0.0";
-    const t = Math.trunc(n * 10) / 10;
-    return t.toFixed(1);
+    return (Math.trunc(n * 10) / 10).toFixed(1);
   }
 
-  function patchEfficiencyTrunc1() {
+  function fixDailyReportOutput() {
+    const rep = document.getElementById("tpreport");
+    if (!rep) return;
+
+    function patchReportText(txt) {
+      if (!txt || typeof txt !== "string") return txt;
+      let out = txt;
+
+      const actualMatch = out.match(/Actual\s*Run\s*Hours?\s*[:=\-]\s*([0-9]+(?:\.[0-9]+)?(?:\s*(?:hrs?|hours?|h))?)/i);
+      if (actualMatch && actualMatch[1]) {
+        const actualHrs = actualMatch[1].trim();
+        out = out.replace(
+          /(Planned\s*(?:Hours?|Time(?:\s*\(Auto\))?)\s*[:=\-]\s*)([^\n\r]+)/gi,
+          (_, prefix) => prefix + actualHrs
+        );
+      }
+
+      out = out.replace(/(Efficiency\s*[:=\-]\s*)(\d+(?:\.\d+)?)%/gi, (_, prefix, numStr) => {
+        const n = parseFloat(numStr);
+        return Number.isFinite(n) ? prefix + trunc1(n) + "%" : _;
+      });
+      return out;
+    }
+
+    rep.querySelectorAll("textarea, pre").forEach((el) => {
+      const isTA = el.tagName === "TEXTAREA";
+      const cur = isTA ? el.value : el.textContent;
+      const next = patchReportText(cur);
+      if (next !== cur) {
+        if (isTA) el.value = next;
+        else el.textContent = next;
+      }
+    });
+
+    let actualRunVal = null;
+    rep.querySelectorAll("tr, .summary-cell, div").forEach((row) => {
+      const t = row.textContent || "";
+      if (/actual\s*run\s*hours?/i.test(t) && !actualRunVal) {
+        const m = t.match(/actual\s*run\s*hours?\s*[:=\-]?\s*([0-9]+(?:\.[0-9]+)?(?:\s*(?:hrs?|hours?|h))?)/i);
+        if (m && m[1]) actualRunVal = m[1].trim();
+      }
+    });
+
+    rep.querySelectorAll("td, strong, span").forEach((el) => {
+      if (el.children.length > 0) return;
+      const txt = (el.textContent || "").trim();
+      const prev = (el.previousElementSibling?.textContent || el.parentElement?.textContent || "");
+
+      if (actualRunVal && /planned\s*(hours?|time)/i.test(prev) && !/actual\s*run/i.test(txt)) {
+        if (/^[0-9]+(?:\.[0-9]+)?(?:\s*(?:hrs?|hours?|h))?$/i.test(txt) || /auto/i.test(txt)) {
+          if (el.textContent !== actualRunVal) el.textContent = actualRunVal;
+        }
+      }
+
+      if (/eff/i.test(prev) && /^\d+(?:\.\d+)?%$/.test(txt)) {
+        const num = parseFloat(txt);
+        if (Number.isFinite(num)) {
+          const formatted = trunc1(num) + "%";
+          if (el.textContent !== formatted) el.textContent = formatted;
+        }
+      }
+    });
+  }
+
+  function patchEfficiencyAndDailyReport() {
     window.v366Trunc1Pct = (v) => trunc1(v) + "%";
 
     const origCalc = window.calculate;
-    if (typeof origCalc === "function" && !origCalc.__v366EffWrapped) {
+    if (typeof origCalc === "function" && !origCalc.__v367EffWrapped) {
       const wrapped = function () {
         const r = origCalc.apply(this, arguments);
         if (r && (r.efficiency != null || r.eff != null)) {
-          const raw = r.efficiency ?? r.eff;
-          const tVal = trunc1(raw);
+          const tVal = trunc1(r.efficiency ?? r.eff);
           document.querySelectorAll("#results .summary-cell").forEach((cell) => {
             const sm = cell.querySelector("small");
             const st = cell.querySelector("strong");
@@ -3273,106 +3294,105 @@
         }
         return r;
       };
-      wrapped.__v366EffWrapped = true;
+      wrapped.__v367EffWrapped = true;
       window.calculate = wrapped;
     }
 
-    // Format Efficiency in Daily Production Report (#tpreport) without rounding
-    function formatDailyReportEff() {
-      const rep = document.getElementById("tpreport");
-      if (!rep) return;
-      rep.querySelectorAll("td, strong, span, div").forEach((el) => {
-        if (el.children.length > 0) return;
-        const txt = (el.textContent || "").trim();
-        if (/^\d+\.\d{2,}%$/.test(txt)) {
-          const prev = el.previousElementSibling?.textContent || el.parentElement?.textContent || "";
-          if (/eff/i.test(prev)) {
-            const num = parseFloat(txt);
-            if (Number.isFinite(num)) el.textContent = trunc1(num) + "%";
-          }
-        }
-      });
-    }
     const repEl = document.getElementById("tpreport");
     if (repEl && typeof MutationObserver !== "undefined") {
-      new MutationObserver(() => formatDailyReportEff()).observe(repEl, { childList: true, subtree: true, characterData: true });
+      let busy = false;
+      new MutationObserver(() => {
+        if (busy) return;
+        busy = true;
+        try { fixDailyReportOutput(); } catch (_) {}
+        setTimeout(() => { busy = false; }, 40);
+      }).observe(repEl, { childList: true, subtree: true, characterData: true });
+      repEl.addEventListener("input", () => setTimeout(fixDailyReportOutput, 60));
+      repEl.addEventListener("change", () => setTimeout(fixDailyReportOutput, 60));
+      repEl.addEventListener("click", () => setTimeout(fixDailyReportOutput, 100));
     }
   }
 
-  /* --- 3. PRODUCTION SETTING -> EFFICIENCY SUB-SETTING WITH MACHINE LIST --- */
-  function patchProductionSettingMachineList() {
-    const psPage = document.getElementById("productionSettingPage") || document.getElementById("prodSettingPage");
-    if (!psPage || psPage.dataset.v366ListBuilt) return;
+  function patchProductionSettingNewPageList() {
+    const psPage =
+      document.getElementById("productionSettingPage") ||
+      document.getElementById("prodSettingPage") ||
+      document.getElementById("machineSettingPage") ||
+      Array.from(document.querySelectorAll("#settings > div, .settings-subpage")).find(
+        (el) => /L-05B/i.test(el.textContent || "") && el.querySelectorAll("input").length > 4
+      );
+    if (!psPage || psPage.dataset.v367ListBuilt) return;
 
-    const machineCards = Array.from(psPage.querySelectorAll(".card, .machine-card, .setting-machine-card")).filter((c) => {
-      const txt = c.textContent || "";
-      return /L-\d{2}[A-Z]?/i.test(txt) && c.querySelector("input");
+    const allCards = Array.from(psPage.querySelectorAll(".card, .machine-card, .setting-machine-card")).filter(
+      (c) => c.parentElement === psPage || c.parentElement?.parentElement === psPage
+    );
+    const items = allCards.filter((c) => {
+      const t = c.textContent || "";
+      return /efficiency|L-\d{2}[A-Z]?/i.test(t) && c.querySelector("input, select");
     });
-    if (machineCards.length < 2) return;
-    psPage.dataset.v366ListBuilt = "1";
+    if (items.length < 2) return;
+    psPage.dataset.v367ListBuilt = "1";
 
-    const parent = machineCards[0].parentElement;
-    const effSubBtn = document.createElement("button");
-    effSubBtn.type = "button";
-    effSubBtn.className = "v366-list-btn";
-    effSubBtn.innerHTML = '<span>⚡ Efficiency Settings (Machine List)</span><span class="v366-chev">›</span>';
+    const host = items[0].parentElement;
+    const backBar = document.createElement("div");
+    backBar.className = "v366-back-bar v367-hidden";
+    backBar.innerHTML = '<button type="button" class="v366-back-btn" id="v367ProdSetBackBtn">← Back to Production Settings</button>';
 
     const listWrap = document.createElement("div");
+    listWrap.id = "v367ProdSetListWrap";
     listWrap.className = "v366-list-wrap";
-    listWrap.hidden = true;
 
-    const backBar = document.createElement("div");
-    backBar.className = "v366-back-bar";
-    backBar.hidden = true;
-    backBar.innerHTML = '<button type="button" class="v366-back-btn" id="v366MachBackBtn">← Back to Machine List</button>';
+    host.insertBefore(backBar, items[0]);
+    host.insertBefore(listWrap, items[0]);
 
-    parent.insertBefore(effSubBtn, machineCards[0]);
-    parent.insertBefore(backBar, machineCards[0]);
-    parent.insertBefore(listWrap, machineCards[0]);
-
-    function showMachineList() {
-      machineCards.forEach((c) => (c.hidden = true));
-      backBar.hidden = true;
-      listWrap.hidden = false;
-      effSubBtn.hidden = false;
+    function showList() {
+      items.forEach((c) => c.classList.add("v367-hidden"));
+      backBar.classList.add("v367-hidden");
+      listWrap.classList.remove("v367-hidden");
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
 
-    function openMachineCard(card) {
-      machineCards.forEach((c) => (c.hidden = c !== card));
-      listWrap.hidden = true;
-      effSubBtn.hidden = true;
-      backBar.hidden = false;
-      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    function openItemPage(card) {
+      items.forEach((c) => c.classList.toggle("v367-hidden", c !== card));
+      listWrap.classList.add("v367-hidden");
+      backBar.classList.remove("v367-hidden");
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
 
-    machineCards.forEach((card, i) => {
-      card.hidden = true;
+    items.forEach((card, i) => {
+      card.classList.add("v367-hidden");
       const head = card.querySelector("h2, h3, h4, b, strong");
       const mMatch = (head?.textContent || card.textContent || "").match(/L-\d{2}[A-Z]?/i);
-      const title = head ? head.textContent.trim() : (mMatch ? "Machine " + mMatch[0] : "Machine #" + (i + 1));
+      const isEff = /efficiency/i.test(head?.textContent || "") && !mMatch;
+      const title = isEff
+        ? "⚡ Efficiency Settings"
+        : (head ? head.textContent.trim() : (mMatch ? "Machine " + mMatch[0] : "Machine #" + (i + 1)));
 
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "v366-list-btn";
-      btn.innerHTML = "<span>⚙️ " + title + '</span><span class="v366-chev">›</span>';
-      btn.onclick = () => openMachineCard(card);
+      btn.innerHTML = "<span>" + (isEff ? title : "⚙️ " + title) + '</span><span class="v366-chev">›</span>';
+      btn.onclick = () => openItemPage(card);
       listWrap.appendChild(btn);
     });
 
-    effSubBtn.onclick = () => {
-      listWrap.hidden = !listWrap.hidden;
+    backBar.querySelector("#v367ProdSetBackBtn").onclick = showList;
+    window.__v367CloseProdSetIfOpen = () => {
+      if (!backBar.classList.contains("v367-hidden")) {
+        showList();
+        return true;
+      }
+      return false;
     };
-    backBar.querySelector("#v366MachBackBtn").onclick = showMachineList;
   }
 
-  /* --- 4. ADMIN PANEL -> SETTINGS-STYLE CLICKABLE LIST + ON-DEMAND REFRESH --- */
-  function patchAdminPanelListView() {
+  function patchAdminPanelNewPageList() {
     const ap = document.getElementById("adminPage");
-    if (!ap || ap.dataset.v366AdminListBuilt) return;
+    if (!ap || ap.dataset.v367AdminListBuilt) return;
 
     const cards = Array.from(ap.children).filter((el) => el.classList && el.classList.contains("card"));
     if (cards.length < 2) return;
-    ap.dataset.v366AdminListBuilt = "1";
+    ap.dataset.v367AdminListBuilt = "1";
 
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
@@ -3405,8 +3425,7 @@
     };
 
     const backBar = document.createElement("div");
-    backBar.className = "v366-back-bar";
-    backBar.hidden = true;
+    backBar.className = "v366-back-bar v367-hidden";
     backBar.innerHTML = '<button type="button" class="v366-back-btn" id="v366AdminBackBtn">← Back to Admin Panel</button>';
 
     const listWrap = document.createElement("div");
@@ -3418,22 +3437,23 @@
     ap.insertBefore(listWrap, cards[0]);
 
     function showAdminList() {
-      cards.forEach((c) => (c.hidden = true));
-      backBar.hidden = true;
-      listWrap.hidden = false;
-      refreshBtn.hidden = false;
+      cards.forEach((c) => c.classList.add("v367-hidden"));
+      backBar.classList.add("v367-hidden");
+      listWrap.classList.remove("v367-hidden");
+      refreshBtn.classList.remove("v367-hidden");
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
 
     function openAdminCard(card) {
-      cards.forEach((c) => (c.hidden = c !== card));
-      listWrap.hidden = true;
-      refreshBtn.hidden = true;
-      backBar.hidden = false;
-      card.scrollIntoView({ behavior: "smooth", block: "start" });
+      cards.forEach((c) => c.classList.toggle("v367-hidden", c !== card));
+      listWrap.classList.add("v367-hidden");
+      refreshBtn.classList.add("v367-hidden");
+      backBar.classList.remove("v367-hidden");
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
 
     cards.forEach((card, idx) => {
-      card.hidden = true;
+      card.classList.add("v367-hidden");
       const head = card.querySelector("h2, h3, h4");
       const title = head ? head.textContent.trim() : "Admin Option " + (idx + 1);
       const btn = document.createElement("button");
@@ -3446,13 +3466,15 @@
 
     backBar.querySelector("#v366AdminBackBtn").onclick = showAdminList;
     window.__v366CloseAdminCardIfOpen = () => {
-      if (!backBar.hidden) { showAdminList(); return true; }
+      if (!backBar.classList.contains("v367-hidden")) {
+        showAdminList();
+        return true;
+      }
       return false;
     };
 
-    // Disconnect Firestore shortly after leaving Admin Panel
     const origOpenSetting = window.openSettingPage;
-    if (typeof origOpenSetting === "function" && !origOpenSetting.__v366DiscWrapped) {
+    if (typeof origOpenSetting === "function" && !origOpenSetting.__v367DiscWrapped) {
       const wrapped = function (pageId) {
         if (pageId !== "adminPage") {
           showAdminList();
@@ -3460,12 +3482,11 @@
         }
         return origOpenSetting.apply(this, arguments);
       };
-      wrapped.__v366DiscWrapped = true;
+      wrapped.__v367DiscWrapped = true;
       window.openSettingPage = wrapped;
     }
   }
 
-  /* --- 5. PRODUCTION PAGE: REASON PERSISTENCE UNTIL RESET --- */
   function patchReasonPersistence() {
     const prod = document.getElementById("production");
     if (!prod) return;
@@ -3478,9 +3499,7 @@
 
     function saveReasons() {
       const data = {};
-      getReasonFields().forEach((el, i) => {
-        data[el.id || "r_" + i] = el.value || "";
-      });
+      getReasonFields().forEach((el, i) => { data[el.id || "r_" + i] = el.value || ""; });
       try { localStorage.setItem(REASON_DRAFT_KEY, JSON.stringify(data)); } catch (_) {}
     }
 
@@ -3496,9 +3515,7 @@
     }
 
     prod.addEventListener("input", (e) => {
-      if (e.target && /reason/i.test((e.target.id || "") + " " + (e.target.placeholder || ""))) {
-        saveReasons();
-      }
+      if (e.target && /reason/i.test((e.target.id || "") + " " + (e.target.placeholder || ""))) saveReasons();
     });
     restoreReasons();
 
@@ -3514,10 +3531,8 @@
     }
   }
 
-  /* --- 6. SAVED FILES: DATE FORMAT DAY/MONTH/YEAR (DD/MM/YYYY) --- */
   function toDMY(dateStr) {
     if (!dateStr) return "";
-    // Convert M/D/YYYY or MM/DD/YYYY (with optional time) -> DD/MM/YYYY
     return String(dateStr).replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (_, m, d, y) => {
       return String(d).padStart(2, "0") + "/" + String(m).padStart(2, "0") + "/" + y;
     });
@@ -3542,7 +3557,6 @@
     }
   }
 
-  /* --- 7. REAL-TIME TEMPERATURE (LEFT OF LOGO IN GOOD MORNING PANEL) --- */
   function weatherIcon(code) {
     const c = Number(code);
     if (c === 0) return "☀️";
@@ -3554,24 +3568,23 @@
   }
 
   function initLiveTemperature() {
-    const home = document.getElementById("home");
-    if (!home || document.getElementById("v366WeatherPill")) return;
+    if (document.getElementById("v366WeatherPill")) return;
 
-    // Find logo inside Good Morning / greeting panel
-    const greetPanel =
-      home.querySelector(".tp-greeting-card, .greeting-card, .good-morning-card, .tp-welcome-banner, .tp-home-hero") ||
-      Array.from(home.querySelectorAll("div, section")).find((el) => /good\s+(morning|afternoon|evening|night)/i.test(el.textContent || "") && el.querySelector("img, svg"));
-    if (!greetPanel) return;
+    const scope = document.querySelector("#home") || document.body;
+    const greetEl = Array.from(document.querySelectorAll("header *, #home *")).find((el) => {
+      if (el.children.length > 2) return false;
+      return /good\s+(morning|afternoon|evening|night)/i.test(el.textContent || "");
+    });
+    if (!greetEl) return;
 
-    const logo = greetPanel.querySelector("img, .tp-logo, .brand-logo");
-    if (!logo || !logo.parentElement) return;
+    const panel = greetEl.closest(".card, header, section, div") || greetEl.parentElement;
+    const logo = panel ? panel.querySelector("img, svg, .tp-logo, .brand-logo") : null;
 
     const pill = document.createElement("span");
     pill.id = "v366WeatherPill";
     pill.className = "v366-weather-pill";
-    pill.textContent = "--°C";
+    pill.textContent = "⛅ --°C";
 
-    // Show cached temperature immediately
     try {
       const cached = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || "null");
       if (cached && cached.temp != null) {
@@ -3579,7 +3592,13 @@
       }
     } catch (_) {}
 
-    logo.parentElement.insertBefore(pill, logo);
+    if (logo && logo.parentElement) {
+      logo.parentElement.insertBefore(pill, logo);
+    } else if (greetEl.parentElement) {
+      greetEl.parentElement.insertBefore(pill, greetEl.nextSibling);
+    } else {
+      scope.prepend(pill);
+    }
 
     async function fetchTemp(lat, lon) {
       if (navigator.onLine === false) return;
@@ -3600,7 +3619,6 @@
       } catch (_) {}
     }
 
-    // Default Palash/Dhaka coordinates; uses device GPS if permitted
     fetchTemp(23.95, 90.63);
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
@@ -3611,7 +3629,6 @@
     }
   }
 
-  /* --- STRICT ON-DEMAND GUARD: STOP BACKGROUND ADMIN HYDRATION --- */
   function guardBackgroundAdminHydrate() {
     const bridge = window.NARFirebaseBridge;
     if (!bridge || bridge.__v366StrictGuard || typeof bridge.adminHydrateAllData !== "function") return;
@@ -3623,35 +3640,33 @@
     };
   }
 
-  /* --- HARDWARE BACK SUPPORT FOR ADMIN LIST --- */
-  function patchV366Back() {
+  function patchV367Back() {
     const orig = window.narHandleHardwareBack;
-    if (typeof orig === "function" && !orig.__v366BackWrapped) {
+    if (typeof orig === "function" && !orig.__v367BackWrapped) {
       const wrapped = function () {
-        if (typeof window.__v366CloseAdminCardIfOpen === "function" && window.__v366CloseAdminCardIfOpen()) {
-          return;
-        }
+        if (typeof window.__v366CloseAdminCardIfOpen === "function" && window.__v366CloseAdminCardIfOpen()) return;
+        if (typeof window.__v367CloseProdSetIfOpen === "function" && window.__v367CloseProdSetIfOpen()) return;
         return orig.apply(this, arguments);
       };
-      wrapped.__v366BackWrapped = true;
+      wrapped.__v367BackWrapped = true;
       window.narHandleHardwareBack = wrapped;
     }
   }
 
-  function bootV366() {
-    injectV366Styles();
+  function bootV367() {
+    injectV367Styles();
     enforceDefaultAnimOff();
-    patchEfficiencyTrunc1();
-    patchProductionSettingMachineList();
-    patchAdminPanelListView();
+    patchEfficiencyAndDailyReport();
+    patchProductionSettingNewPageList();
+    patchAdminPanelNewPageList();
     patchReasonPersistence();
     patchSavedFilesDateFormat();
     initLiveTemperature();
     guardBackgroundAdminHydrate();
-    patchV366Back();
+    patchV367Back();
   }
 
-  setTimeout(bootV366, 250);
-  setTimeout(bootV366, 1200);
+  setTimeout(bootV367, 250);
+  setTimeout(bootV367, 1200);
   window.addEventListener("nar-firebase-ready", guardBackgroundAdminHydrate);
 })();
