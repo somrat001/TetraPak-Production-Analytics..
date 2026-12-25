@@ -16158,6 +16158,7 @@ html body header.tp-header .tp-hdr-greeting-pill {
           var totRawRunMins = (stats.rawRunMins || 0) + (s2.rawRunMins || 0);
           stats = {
             plannedHours: trunc2(totMins / 60),
+              rawRunMins: totRawRunMins,
             cartons: stats.cartons + s2.cartons,
             effPct: truncIntPct(totRawRunMins, totMins)
           };
@@ -16166,7 +16167,7 @@ html body header.tp-header .tp-hdr-greeting-pill {
       out.push(
         '*' + item.label + '*',
         '-----------------',
-        'Planned hours - ' + fmtNumClean(stats.plannedHours),
+        'Planned hours - ' + fmtNumClean(trunc2((stats.rawRunMins || 0) / 60)),
         'Actual production - ' + Math.round(stats.cartons) + ' ctn',
         'Efficiency - ' + stats.effPct + '%',
         ''
