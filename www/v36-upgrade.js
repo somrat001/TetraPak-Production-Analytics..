@@ -1760,3 +1760,261 @@
   setTimeout(bootV3612, 350);
   setTimeout(bootV3612, 1300);
 })();
+/* === V36.13 Exact-ID Fix: All Products Planned=Actual + Per-Counter Eff Box === */
+(function () {
+  "use strict";
+  if (window.__v3613ExactIdFix) return;
+  window.__v3613ExactIdFix = true;
+
+  function cleanNum(str) {
+    const m = String(str || "").match(/(\d+(?:\.\d+)?)/);
+    return m ? m[1] : "";
+  }
+
+  function formatEff(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return "0.0";
+    const mode = document.getElementById("effRuleMode")?.value || "dec1";
+    if (mode === "floor") return String(Math.floor(n));
+    return (Math.trunc(n * 10) / 10).toFixed(1);
+  }
+
+  function normKey(s) {
+    return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+
+  /* 1. Read Actual Run Hour directly from every #tpActualRunHr_<gId> */
+  function readAllGroupsActualRun() {
+    const list = [];
+    document.querySelectorAll('[id^="tpActualRunHr_"]').forEach((el) => {
+      const gId = el.id.replace("tpActualRunHr_", "");
+      const val = cleanNum(el.textContent || el.value);
+      const card = el.closest(".tp-product-card, .tp-eff-card, .card, section, div.tp-card") || el.parentElement?.parentElement;
+      const headEl = card ? card.querySelector("h2, h3, h4, .tp-card-title, .tp-prod-title, strong") : null;
+      const title = headEl ? headEl.textContent.trim() : gId;
+      if (val && Number(val) > 0) {
+        list.push({ gId, title, titleKey: normKey(title), idKey: normKey(gId), val });
+      }
+    });
+    return list;
+  }
+
+  function rewritePlannedInText(rawText) {
+    if (!rawText) return rawText;
+    const groups = readAllGroupsActualRun();
+    if (!groups.length) return rawText;
+
+    const lines = rawText.split("\n");
+    let activeGroup = null;
+    let groupIdx = 0;
+
+    return lines.map((ln) => {
+      const lnKey = normKey(ln);
+      // Match group by title or gId on header lines
+      const matched = groups.find((g) => (g.titleKey && lnKey.includes(g.titleKey)) || (g.idKey && lnKey.includes(g.idKey)));
+      if (matched) activeGroup = matched;
+
+      if (/Planned\s*hours?\s*[:=\-]/i.test(ln)) {
+        const useGrp = activeGroup || groups[groupIdx] || null;
+        groupIdx++;
+        if (useGrp && useGrp.val) {
+          return ln.replace(/(Planned\s*hours?\s*[:=\-]\s*)([^\n\r]+)/i, (_, pre, oldV) => {
+            const unit = oldV.match(/\b(hrs?|hours?|h)\b/i);
+            return pre + useGrp.val + (unit ? " " + unit[1] : "");
+          });
+        }
+      }
+      return ln;
+    }).join("\n");
+  }
+
+  function patchPreviewDom() {
+    const pre = document.getElementById("tpEffPreviewText");
+    if (!pre) return;
+    const groups = readAllGroupsActualRun();
+    if (!groups.length) return;
+
+    // Walk text nodes so .tp-eff-bold styling stays intact
+    const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT, null);
+    let node;
+    let activeGroup = null;
+    let fallbackIdx = 0;
+
+    while ((node = walker.nextNode())) {
+      const txt = node.nodeValue || "";
+      const txtKey = normKey(txt);
+      const matched = groups.find((g) => (g.titleKey && txtKey.includes(g.titleKey)) || (g.idKey && txtKey.includes(g.idKey)));
+      if (matched) activeGroup = matched;
+
+      if (/Planned\s*hours?\s*[:=\-]/i.test(txt)) {
+        const useGrp = activeGroup || groups[fallbackIdx] || null;
+        fallbackIdx++;
+        if (useGrp && useGrp.val) {
+          const next = txt.replace(/(Planned\s*hours?\s*[:=\-]\s*)([^\n\r]+)/i, (_, preStr, oldV) => {
+            const unit = oldV.match(/\b(hrs?|hours?|h)\b/i);
+            return preStr + useGrp.val + (unit ? " " + unit[1] : "");
+          });
+          if (next !== txt) node.nodeValue = next;
+        }
+      }
+    }
+  }
+
+  const preEl = document.getElementById("tpEffPreviewText");
+  if (preEl && typeof MutationObserver !== "undefined") {
+    let busy = false;
+    new MutationObserver(() => {
+      if (busy) return;
+      busy = true;
+      patchPreviewDom();
+      setTimeout(() => { busy = false; }, 35);
+    }).observe(preEl, { childList: true, characterData: true, subtree: true });
+  }
+
+  const origShare = window.shareTPEffReport;
+  if (typeof origShare === "function" && !origShare.__v3613Share) {
+    const w = function () {
+      patchPreviewDom();
+      const el = document.getElementById("tpEffPreviewText");
+      if (el && el.textContent && el.textContent.trim()) {
+        const fixed = rewritePlannedInText(el.textContent);
+        window.open("https://wa.me/?text=" + encodeURIComponent(fixed), "_blank");
+        return;
+      }
+      return origShare.apply(this, arguments);
+    };
+    w.__v3613Share = true;
+    window.shareTPEffReport = w;
+  }
+
+  const origToggle = window.toggleTPEffPreview;
+  if (typeof origToggle === "function" && !origToggle.__v3613Toggle) {
+    const w = function () {
+      const r = origToggle.apply(this, arguments);
+      setTimeout(patchPreviewDom, 40);
+      setTimeout(patchPreviewDom, 200);
+      return r;
+    };
+    w.__v3613Toggle = true;
+    window.toggleTPEffPreview = w;
+  }
+
+  /* 2. Per-Counter Production Minute, Planned Time, Efficiency & Stop Time (No Decimals) in Efficiency Box */
+  function injectChipStyles() {
+    if (document.getElementById("v3613-chip-style")) return;
+    const st = document.createElement("style");
+    st.id = "v3613-chip-style";
+    st.textContent = `
+      .v3613-eff-list { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+      .v3613-eff-item {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        padding: 7px 9px; border-radius: 9px;
+        background: rgba(14, 165, 233, 0.14); border: 1.2px solid rgba(56, 189, 248, 0.45);
+        font-size: 11.5px; font-weight: 800; color: #e0f2fe;
+      }
+      body[data-theme="arctic"] .v3613-eff-item,
+      body[data-theme="champagne"] .v3613-eff-item {
+        background: #eaf4ff; border-color: #93c5fd; color: #0f294d;
+      }
+      .v3613-eff-vals { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .v3613-c-min { color: #38bdf8; }
+      .v3613-c-plan { color: #c084fc; }
+      .v3613-c-eff { color: #34d399; }
+      .v3613-c-stop { color: #fbbf24; }
+      .v3613-del {
+        border: 0; background: rgba(239, 68, 68, 0.25); color: #fca5a5;
+        width: 22px; height: 22px; border-radius: 6px; font-weight: 900; cursor: pointer;
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  const effEntriesByGroup = {};
+
+  function renderGroupChips(gId, host) {
+    const arr = effEntriesByGroup[gId] || [];
+    host.innerHTML = "";
+    arr.forEach((it, idx) => {
+      const div = document.createElement("div");
+      div.className = "v3613-eff-item";
+      div.innerHTML =
+        `<div class="v3613-eff-vals">` +
+        `<span>#${idx + 1}</span>` +
+        `<span class="v3613-c-min">Prod: ${it.prodMin}m</span>` +
+        `<span class="v3613-c-plan">Plan: ${it.planMin}m</span>` +
+        `<span class="v3613-c-eff">Eff: ${it.eff}%</span>` +
+        `<span class="v3613-c-stop">Stop: ${it.stopMin}m</span>` +
+        `</div>` +
+        `<button type="button" class="v3613-del">×</button>`;
+      div.querySelector(".v3613-del").onclick = () => {
+        effEntriesByGroup[gId].splice(idx, 1);
+        renderGroupChips(gId, host);
+      };
+      host.appendChild(div);
+    });
+  }
+
+  function wireEfficiencyBoxes() {
+    document.querySelectorAll('[id^="tpActualRunHr_"]').forEach((actEl) => {
+      const gId = actEl.id.replace("tpActualRunHr_", "");
+      const card = actEl.closest(".tp-product-card, .tp-eff-card, .card, section") || actEl.parentElement?.parentElement;
+      if (!card || card.__v3613BoxWired) return;
+      card.__v3613BoxWired = true;
+
+      const host = document.createElement("div");
+      host.className = "v3613-eff-list";
+      const firstRow = card.querySelector(".tp-data-row") || card.firstChild;
+      card.insertBefore(host, firstRow);
+
+      function recordCurrentEntry() {
+        const planEl = document.getElementById("tpPlannedMin_" + gId);
+        const planMin = Math.round(Number(cleanNum(planEl?.textContent || planEl?.value)) || 0);
+        const actualHr = Number(cleanNum(actEl.textContent || actEl.value)) || 0;
+        const actualMin = actualHr * 60;
+
+        // Read Production Minute input in this card
+        const prodInp = Array.from(card.querySelectorAll("input")).find((i) =>
+          /prod.*min|minute|time/i.test((i.id || "") + " " + (i.placeholder || "") + " " + (i.closest(".tp-data-row, div")?.textContent || ""))
+        );
+        const prodMin = Math.round(Number(cleanNum(prodInp?.value)) || actualMin || 0);
+        if (prodMin <= 0 && planMin <= 0) return;
+
+        // Read Efficiency % if already shown in card, else compute from actualMin / prodMin
+        const effEl = card.querySelector('[id*="Eff" i], [id*="eff" i]');
+        let effVal = Number(cleanNum(effEl?.textContent));
+        if (!Number.isFinite(effVal) || effVal <= 0) {
+          effVal = prodMin > 0 ? (actualMin / prodMin) * 100 : 0;
+        }
+
+        // Stop time (no decimals)
+        const baseMin = planMin > 0 ? planMin : prodMin;
+        const stopMin = Math.max(0, Math.round(baseMin - actualMin));
+
+        if (!effEntriesByGroup[gId]) effEntriesByGroup[gId] = [];
+        effEntriesByGroup[gId].push({
+          prodMin,
+          planMin,
+          eff: formatEff(effVal),
+          stopMin
+        });
+        renderGroupChips(gId, host);
+      }
+
+      // Trigger on Enter in any input (Counter, Loss, or Production Minute) inside this card
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.target && e.target.tagName === "INPUT") {
+          setTimeout(recordCurrentEntry, 80);
+        }
+      }, true);
+    });
+  }
+
+  function boot() {
+    injectChipStyles();
+    wireEfficiencyBoxes();
+    patchPreviewDom();
+  }
+
+  setTimeout(boot, 300);
+  setTimeout(boot, 1300);
+})();
