@@ -1318,3 +1318,119 @@
   setTimeout(boot, 250);
   setTimeout(boot, 1200);
 })();
+/* === V36.10 Fix: Planned Hours = Actual Run Hour (Auto) === */
+(function () {
+  "use strict";
+  if (window.__v3610ActualRunFix) return;
+  window.__v3610ActualRunFix = true;
+
+  function normLine(code) {
+    return String(code || "").toUpperCase().replace("L-011F", "L-11F").trim();
+  }
+
+  function extractNum(str) {
+    const m = String(str || "").match(/(\d+(?:\.\d+)?|\d{1,2}:\d{2})/);
+    return m ? m[1] : "";
+  }
+
+  function readActualRunHoursSmart() {
+    const map = {};
+    const root = document.getElementById("tpreport") || document;
+
+    // 1. Check all inputs (including readonly / with units like "18.5 hrs")
+    root.querySelectorAll("input, textarea").forEach((inp) => {
+      const num = extractNum(inp.value);
+      if (!num) return;
+      const id = String(inp.id || "");
+      const ph = String(inp.placeholder || "");
+      if (/planned/i.test(id + " " + ph)) return;
+      const row = inp.closest(".tp-data-row, .tp-eff-row, .tp-eff-line, .tp-field, tr, div");
+      const lbl = row ? (row.querySelector("label")?.textContent || row.textContent || "") : "";
+      if (!/actual\s*run|run\s*hour|run\s*hr|act\s*run/i.test(id + " " + ph + " " + lbl)) return;
+
+      const scope = inp.closest("[data-line], .tp-eff-line, .tp-eff-card, .tp-product-card, .card") || row?.parentElement;
+      const m = (id + " " + (scope?.getAttribute?.("data-line") || "") + " " + (scope?.textContent || "")).match(/L-\d{2,3}[A-Z]?/i);
+      if (m) map[normLine(m[0])] = num;
+    });
+
+    // 2. Check non-input auto-calculated display elements (span, strong, div, td)
+    root.querySelectorAll("[data-line], .tp-eff-line, .tp-eff-card, .tp-product-card, .card").forEach((card) => {
+      const txt = card.textContent || "";
+      const lm = (card.getAttribute("data-line") || txt).match(/L-\d{2,3}[A-Z]?/i);
+      if (!lm) return;
+      const key = normLine(lm[0]);
+      if (map[key]) return;
+
+      const am = txt.match(/Actual\s*Run\s*(?:Hours?|Hrs?|Time)?\s*(?:\(Auto\))?\s*[:=\-]?\s*(\d+(?:\.\d+)?|\d{1,2}:\d{2})/i);
+      if (am) map[key] = am[1];
+    });
+
+    return map;
+  }
+
+  window.readActualRunHoursByLine = readActualRunHoursSmart;
+
+  function patchEffText(raw) {
+    if (!raw || typeof raw !== "string") return raw;
+    const boxMap = readActualRunHoursSmart();
+
+    return raw.split(/\n{2,}/).map((blk) => {
+      const lm = blk.match(/L-\d{2,3}[A-Z]?/i);
+      const key = lm ? normLine(lm[0]) : "";
+      const am = blk.match(/Actual\s*Run\s*(?:Hours?|Hrs?|Time)?\s*(?:\(Auto\))?\s*[:=\-]\s*(\d+(?:\.\d+)?|\d{1,2}:\d{2})/i);
+      const actualVal = (key && boxMap[key]) || (am && am[1]) || "";
+      if (!actualVal) return blk;
+
+      return blk.replace(
+        /(Planned\s*(?:Hours?|Hrs?|Time)\s*(?:\(Auto\))?\s*[:=\-]\s*)([^\n\r]+)/gi,
+        (_, pre, oldV) => {
+          const u = oldV.match(/\b(hrs?|hours?|h)\b/i);
+          return pre + actualVal + (u ? " " + u[1] : "");
+        }
+      );
+    }).join("\n\n");
+  }
+
+  function applyNow() {
+    const pre = document.getElementById("tpEffPreviewText");
+    if (!pre || !pre.textContent) return;
+    const cur = pre.textContent;
+    const nxt = patchEffText(cur);
+    if (nxt !== cur) pre.textContent = nxt;
+  }
+
+  const preEl = document.getElementById("tpEffPreviewText");
+  if (preEl && typeof MutationObserver !== "undefined") {
+    let busy = false;
+    new MutationObserver(() => {
+      if (busy) return;
+      busy = true;
+      applyNow();
+      setTimeout(() => { busy = false; }, 30);
+    }).observe(preEl, { childList: true, characterData: true, subtree: true });
+  }
+
+  const origShare = window.shareTPEffReport;
+  if (typeof origShare === "function" && !origShare.__v3610Share) {
+    const w = function () {
+      applyNow();
+      const el = document.getElementById("tpEffPreviewText");
+      if (el && el.textContent && el.textContent.trim()) {
+        window.open("https://wa.me/?text=" + encodeURIComponent(patchEffText(el.textContent)), "_blank");
+        return;
+      }
+      return origShare.apply(this, arguments);
+    };
+    w.__v3610Share = true;
+    window.shareTPEffReport = w;
+  }
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    if (/preview|efficiency|share|whatsapp/i.test((btn.id || "") + " " + (btn.textContent || ""))) {
+      setTimeout(applyNow, 60);
+      setTimeout(applyNow, 250);
+    }
+  }, true);
+})();
