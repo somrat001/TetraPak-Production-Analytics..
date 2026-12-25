@@ -820,26 +820,26 @@
 
   /* --- 6. C-SHIFT EFFICIENCY REPORT: PLANNED HOURS = ACTUAL RUN HOURS + 1-DECIMAL DEFAULT --- */
   function fixEffReportText(raw) {
-    if (!raw || typeof raw !== "string") return raw;
-    // Split by double newline or machine blocks so each line's Planned Hours gets its own Actual Run Hours
-    const blocks = raw.split(/\n{2,}/);
-    const fixedBlocks = blocks.map((blk) => {
-      let out = blk;
-      const actMatch = out.match(/Actual\s*Run\s*(?:Hours?|Time)?\s*[:=\-]\s*([^\n\r]+)/i);
-      if (actMatch && actMatch[1]) {
-        const actualVal = actMatch[1].trim();
-        out = out.replace(
-          /(Planned\s*(?:Hours?|Time(?:\s*\(Auto\))?)\s*[:=\-]\s*)([^\n\r]+)/gi,
-          (_, prefix) => prefix + actualVal
-        );
+  if (!raw || typeof raw !== "string") return raw;
+  const boxMap = readActualRunHoursByLine();
+  const blocks = raw.split(/\n{2,}/);
+
+  return blocks.map((blk) => {
+    const lineMatch = blk.match(/L-\d{2,3}[A-Z]?/i);
+    const lineKey = lineMatch ? lineMatch[0].toUpperCase().replace("L-011F", "L-11F") : "";
+    const actMatch = blk.match(/Actual\s*Run\s*(?:Hours?|Hrs?|Time)?\s*[:=\-]\s*([0-9]+(?:\.[0-9]+)?)/i);
+    const actualVal = (lineKey && boxMap[lineKey]) || (actMatch && actMatch[1]) || "";
+
+    if (!actualVal) return blk;
+
+    return blk.replace(
+      /(Planned\s*(?:Hours?|Hrs?|Time(?:\s*\(Auto\))?)\s*[:=\-]\s*)([^\n\r]+)/gi,
+      (_, prefix, oldVal) => {
+        const unit = /\b(hrs?|hours?|h)\b/i.test(oldVal) ? " " + oldVal.match(/\b(hrs?|hours?|h)\b/i)[1] : "";
+        return prefix + actualVal + unit;
       }
-      out = out.replace(/(Efficiency\s*[:=\-]\s*)(\d+(?:\.\d+)?)%/gi, (_, prefix, numStr) => {
-        const n = parseFloat(numStr);
-        return Number.isFinite(n) ? prefix + trunc1(n) + "%" : _;
-      });
-      return out;
-    });
-    return fixedBlocks.join("\n\n");
+    );
+  }).join("\n\n");
   }
 
   function patchEfficiencyDefaultsAndReport() {
