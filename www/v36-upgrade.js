@@ -2019,289 +2019,93 @@
   setTimeout(boot, 1300);
 })();
 
-/* === V36.14 Restore: Stop Time (+X min) & Saved File PDF Note/Photo/Zoom === */
+
+/* === V36.17 MASTER FIX (Exact Selectors + Actual Hours & Exact Eff) === */
 (function () {
   "use strict";
-  if (window.__v3614RestoreFeatures) return;
-  window.__v3614RestoreFeatures = true;
+  if (window.__v3617MasterFix) return;
+  window.__v3617MasterFix = true;
 
-  const NOTES_KEY = "narSavedPdfNotes_v36";
-  const PHOTOS_KEY = "narSavedPdfPhotos_v36";
-  const PHOTO_SVG =
-    '<svg class="v19-ico v19-ico-photo" style="width:16px;height:16px;vertical-align:middle;margin-right:4px" viewBox="0 0 24 24" fill="none"><rect x="2.8" y="3.8" width="18.4" height="16.4" rx="3.2" fill="rgba(56,189,248,.26)" stroke="#e0f2fe" stroke-width="1.85"/><circle cx="8.3" cy="9" r="2.1" fill="#fde047"/><path d="M4.2 18.2 9.5 13l3.1 2.9 3.6-4.2 3.8 6.5H4.2Z" fill="rgba(92,245,166,.52)" stroke="#5cf5a6" stroke-width="1.5" stroke-linejoin="round"/></svg>';
-
-  /* A. Production Page: Stop Time Extra (+X min) below 0 when counter is extra */
-  function wrapCalcExtraMin() {
-    const orig = window.calculate;
-    if (typeof orig !== "function" || orig.__v3614ExtraWrapped) return;
-    const wrapped = function () {
-      const r = orig.apply(this, arguments);
-      try {
-        const oldC = parseFloat(document.getElementById("oldCounter")?.value) || 0;
-        const curC = parseFloat(document.getElementById("counter")?.value) || 0;
-        const diffC = Math.max(0, curC - oldC);
-        const sp = Number(r?.speed || document.getElementById("speed")?.value || 0);
-        const runMin = Number(r?.runMinutes ?? r?.totalMinutes ?? r?.netMinutes ?? 0);
-        if (sp > 0 && diffC > 0 && runMin > 0) {
-          const prodMin = (diffC / (sp / 60));
-          const extra = Math.round(prodMin - runMin);
-          document.querySelectorAll("#results .summary-cell").forEach((cell) => {
-            const sm = cell.querySelector("small");
-            const st = cell.querySelector("strong");
-            if (!sm || !st || !/stop/i.test(sm.textContent || "")) return;
-            cell.querySelectorAll(".v36-extra-min").forEach((x) => x.remove());
-            if (extra > 0) {
-              const tag = document.createElement("span");
-              tag.className = "v36-extra-min";
-              tag.textContent = "+" + extra + " min";
-              st.insertAdjacentElement("afterend", tag);
-            }
-          });
-        }
-      } catch (_) {}
-      return r;
-    };
-    wrapped.__v3614ExtraWrapped = true;
-    window.calculate = wrapped;
-  }
-
-  /* B. Saved File PDF: Add Note + Photo Upload + Zoom In/Out */
-  function loadMap(k) { try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch (_) { return {}; } }
-  function saveMap(k, obj) { try { localStorage.setItem(k, JSON.stringify(obj)); } catch (_) {} }
-
-  function attachPdfNoteAndPhoto(container, key) {
-    if (!container || container.querySelector(".v3614-pdf-extras")) return;
-    const notes = loadMap(NOTES_KEY);
-    const photos = loadMap(PHOTOS_KEY);
-
-    const box = document.createElement("div");
-    box.className = "v3614-pdf-extras";
-    box.style.cssText = "margin:10px 0;padding:10px;border-radius:12px;background:rgba(14,165,233,.1);border:1.3px solid rgba(56,189,248,.4);";
-    box.innerHTML =
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">' +
-      '<button type="button" class="secondary v3614-note-btn" style="padding:7px 11px;font-size:12px;font-weight:800">📝 Add Note</button>' +
-      '<label class="secondary v3614-photo-lbl" style="padding:7px 11px;font-size:12px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center">' + PHOTO_SVG + 'Add Photo<input type="file" accept="image/*" class="v3614-photo-inp" style="display:none"></label>' +
-      '</div>' +
-      '<div class="v3614-note-view" style="font-size:12.5px;white-space:pre-wrap;margin-bottom:6px;font-weight:700"></div>' +
-      '<div class="v3614-photo-view" style="display:flex;gap:8px;flex-wrap:wrap"></div>';
-
-    const noteView = box.querySelector(".v3614-note-view");
-    const photoView = box.querySelector(".v3614-photo-view");
-
-    function renderExtras() {
-      const nMap = loadMap(NOTES_KEY), pMap = loadMap(PHOTOS_KEY);
-      noteView.textContent = nMap[key] ? "Note: " + nMap[key] : "";
-      photoView.innerHTML = "";
-      (pMap[key] || []).forEach((src, i) => {
-        const wrap = document.createElement("div");
-        wrap.style.cssText = "position:relative;display:inline-block";
-        const img = document.createElement("img");
-        img.src = src;
-        img.style.cssText = "width:84px;height:84px;object-fit:cover;border-radius:8px;border:1.5px solid #38bdf8;cursor:pointer";
-        img.onclick = () => window.v36OpenPhotoZoom?.(src);
-        const del = document.createElement("button");
-        del.type = "button"; del.textContent = "×";
-        del.style.cssText = "position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:#dc2626;color:#fff;font-weight:900;cursor:pointer;padding:0;line-height:20px";
-        del.onclick = () => {
-          const cur = loadMap(PHOTOS_KEY);
-          if (cur[key]) { cur[key].splice(i, 1); saveMap(PHOTOS_KEY, cur); renderExtras(); }
-        };
-        wrap.appendChild(img); wrap.appendChild(del);
-        photoView.appendChild(wrap);
-      });
-    }
-
-    box.querySelector(".v3614-note-btn").onclick = () => {
-      const nMap = loadMap(NOTES_KEY);
-      const val = prompt("Write Note for this PDF:", nMap[key] || "");
-      if (val !== null) { nMap[key] = val.trim(); saveMap(NOTES_KEY, nMap); renderExtras(); }
-    };
-
-    box.querySelector(".v3614-photo-inp").onchange = (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const pMap = loadMap(PHOTOS_KEY);
-        if (!Array.isArray(pMap[key])) pMap[key] = [];
-        pMap[key].push(reader.result);
-        saveMap(PHOTOS_KEY, pMap);
-        renderExtras();
-      };
-      reader.readAsDataURL(file);
-    };
-
-    renderExtras();
-    container.appendChild(box);
-  }
-
-  function scanPdfViews() {
-    document.querySelectorAll("#savedReportsPanel .saved-report-row, #historyList .saved-report-row, #pdfPreviewContent, #reportPreviewBody, .pdf-preview-body").forEach((el, idx) => {
-      const key = (el.getAttribute("data-id") || el.querySelector("b")?.textContent || ("pdf_" + idx)).trim();
-      attachPdfNoteAndPhoto(el, key);
-    });
-  }
-
-  const origHist = window.renderHistory;
-  if (typeof origHist === "function" && !origHist.__v3614PdfWrapped) {
-    const w = function () {
-      const r = origHist.apply(this, arguments);
-      setTimeout(scanPdfViews, 50);
-      return r;
-    };
-    w.__v3614PdfWrapped = true;
-    window.renderHistory = w;
-  }
-
-  setTimeout(() => { wrapCalcExtraMin(); scanPdfViews(); }, 350);
-  setTimeout(() => { wrapCalcExtraMin(); scanPdfViews(); }, 1300);
-})();
-
-/* === V36.15: Eff Box Per-Entry Display + Reason Enter Hide & Scroll to Counter === */
-(function () {
-  "use strict";
-  if (window.__v3615EffAndReasonEnter) return;
-  window.__v3615EffAndReasonEnter = true;
-
-  function num(v) {
-    const m = String(v || "").match(/(\d+(?:\.\d+)?)/);
-    return m ? Number(m[1]) : 0;
-  }
-
-  function injectStyle() {
-    if (document.getElementById("v3615-style")) return;
-    const st = document.createElement("style");
-    st.id = "v3615-style";
-    st.textContent =
-      ".v3615-eff-chips{display:flex;flex-direction:column;gap:5px;margin:6px 0 10px;}" +
-      ".v3615-chip{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:9px;background:rgba(14,165,233,.15);border:1.2px solid rgba(56,189,248,.45);font-size:11.5px;font-weight:800;color:#e0f2fe;}" +
-      "body[data-theme=arctic] .v3615-chip,body[data-theme=champagne] .v3615-chip{background:#eaf4ff;border-color:#93c5fd;color:#0f294d;}" +
-      ".v3615-vals{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}" +
-      ".v3615-del{border:0;background:rgba(239,68,68,.25);color:#fca5a5;width:20px;height:20px;border-radius:6px;font-weight:900;cursor:pointer;line-height:20px;padding:0;}";
-    document.head.appendChild(st);
-  }
-
+  const NOTES_KEY = "narPdfNotes_v3617";
+  const PHOTOS_KEY = "narPdfPhotos_v3617";
+  const backStack = [];
   const effMap = {};
 
-  function renderEffChips(gId, host) {
-    const list = effMap[gId] || [];
-    host.innerHTML = "";
-    list.forEach((it, idx) => {
-      const row = document.createElement("div");
-      row.className = "v3615-chip";
-      row.innerHTML =
-        "<div class=\"v3615-vals\">" +
-        "<span>#" + (idx + 1) + "</span>" +
-        "<span style=\"color:#c084fc\">Plan: " + it.planMin + "m</span>" +
-        "<span style=\"color:#38bdf8\">Actual: " + it.actualMin + "m</span>" +
-        "<span style=\"color:#fbbf24\">Stop: " + it.stopMin + "m</span>" +
-        "<span style=\"color:#34d399\">Eff: " + it.eff + "%</span>" +
-        "</div>" +
-        "<button type=\"button\" class=\"v3615-del\">×</button>";
-      row.querySelector(".v3615-del").onclick = () => {
-        effMap[gId].splice(idx, 1);
-        renderEffChips(gId, host);
-      };
-      host.appendChild(row);
-    });
-  }
+  function loadMap(k) { try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch (_) { return {}; } }
+  function saveMap(k, o) { try { localStorage.setItem(k, JSON.stringify(o)); } catch (_) {} }
+  function num(v) { const m = String(v || "").match(/(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : 0; }
 
-  function getOrCreateHost(gId, prodInput) {
-    const box = prodInput.closest(".tp-eff-box, .tp-eff-section, .tp-product-card, .card, section") || prodInput.parentElement?.parentElement;
-    if (!box) return null;
-    let host = box.querySelector(".v3615-eff-chips[data-gid=\"" + gId + "\"]");
-    if (!host) {
-      host = document.createElement("div");
-      host.className = "v3615-eff-chips";
-      host.setAttribute("data-gid", gId);
-      const header = box.querySelector("h3, h4, .tp-eff-header, .tp-card-header, .tp-section-title");
-      if (header && header.parentElement) header.insertAdjacentElement("afterend", host);
-      else box.insertBefore(host, box.firstChild);
-    }
-    return host;
-  }
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter") return;
-    const t = e.target;
-    if (!t || (t.tagName !== "INPUT" && t.tagName !== "TEXTAREA")) return;
-
-    /* 1. Production Minute Enter -> Show Planned, Actual Run, Stop Time & Efficiency under Eff Header */
-    if (t.id && t.id.startsWith("tpProdMin_")) {
-      const gId = t.id.replace("tpProdMin_", "");
-      setTimeout(() => {
-        const planEl = document.getElementById("tpPlannedMin_" + gId);
-        const actEl = document.getElementById("tpActualRunHr_" + gId);
-        const planMin = Math.round(num(planEl?.textContent || planEl?.value) || num(t.value));
-        const actualHr = num(actEl?.textContent || actEl?.value);
-        const actualMin = Math.round(actualHr * 60);
-        if (planMin <= 0 && actualMin <= 0) return;
-
-        const stopMin = Math.max(0, Math.round(planMin - actualMin));
-        const effVal = planMin > 0 ? Math.trunc((actualMin / planMin) * 1000) / 10 : 0;
-        const host = getOrCreateHost(gId, t);
-        if (!host) return;
-        if (!effMap[gId]) effMap[gId] = [];
-        effMap[gId].push({ planMin, actualMin, stopMin, eff: effVal.toFixed(1) });
-        renderEffChips(gId, host);
-      }, 90);
-      return;
-    }
-
-    /* 2. Reason Enter -> Trigger Counter/Loss commit (hide & show above without Reason) + scroll to Counter */
-    const meta = ((t.id || "") + " " + (t.name || "") + " " + (t.placeholder || "")).toLowerCase();
-    if (meta.includes("reason")) {
-      e.preventDefault();
-      const card = t.closest(".tp-product-card, .tp-card, .card, section") || t.parentElement?.parentElement;
-      if (!card) return;
-      const inputs = Array.from(card.querySelectorAll("input"));
-      const lossInp = inputs.find((i) => /loss/i.test((i.id || "") + " " + (i.placeholder || "")));
-      const counterInp = inputs.find((i) => /counter|prod/i.test((i.id || "") + " " + (i.placeholder || "")) && !/tpProdMin_/i.test(i.id || ""));
-      const triggerEl = lossInp || counterInp;
-      if (triggerEl) {
-        triggerEl.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-      }
-      if (counterInp) {
-        setTimeout(() => {
-          counterInp.scrollIntoView({ behavior: "smooth", block: "center" });
-          counterInp.focus();
-        }, 120);
-      }
-    }
-  }, true);
-
-  setTimeout(injectStyle, 250);
-})();
-
-/* === V36.16: Bottom Next/Enter + Small Back Button & Medium Reason Font === */
-(function () {
-  "use strict";
-  if (window.__v3616NextBackAndReasonFont) return;
-  window.__v3616NextBackAndReasonFont = true;
-
-  const backStack = [];
-
-  function injectStyle() {
-    if (document.getElementById("v3616-style")) return;
+  /* 1. CSS: Bigger Reason Font + Next/Back Pair + Stop Extra + Eff Chips */
+  function injectStyles() {
+    if (document.getElementById("v3617-style")) return;
     const st = document.createElement("style");
-    st.id = "v3616-style";
+    st.id = "v3617-style";
     st.textContent =
-      "input[id*=reason i],textarea[id*=reason i],input[placeholder*=reason i],textarea[placeholder*=reason i]{font-size:15px !important;line-height:1.4 !important;}" +
-      ".v3616-btn-pair{display:flex;gap:6px;width:100%;align-items:stretch;}" +
-      ".v3616-next-btn{flex:1 1 auto;}" +
-      ".v3616-back-btn{flex:0 0 auto;min-width:58px;padding:8px 10px !important;font-size:12px !important;opacity:.92;}";
+      "#tpreport .tp-reason-wrap textarea, textarea[id*=reason i], input[id*=reason i], textarea[placeholder*=reason i]{font-size:17px !important;line-height:1.35 !important;min-height:42px !important;}" +
+      ".v36-extra-min{display:block;color:#22c55e;font-size:12px;font-weight:800;margin-top:2px;}" +
+      ".v3617-btn-pair{display:flex;gap:6px;flex:1 1 auto;align-items:stretch;}" +
+      ".v3617-next-btn{flex:1 1 auto;}" +
+      ".v3617-back-btn{flex:0 0 auto;min-width:56px;padding:8px 10px !important;font-size:12px !important;}" +
+      ".v3617-eff-chips{display:flex;flex-direction:column;gap:5px;margin:6px 0 8px;}" +
+      ".v3617-chip{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:9px;background:rgba(14,165,233,.15);border:1.2px solid rgba(56,189,248,.45);font-size:11.5px;font-weight:800;color:#e0f2fe;}" +
+      "body[data-theme=arctic] .v3617-chip,body[data-theme=champagne] .v3617-chip{background:#eaf4ff;border-color:#93c5fd;color:#0f294d;}" +
+      ".v3617-vals{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}" +
+      ".v3617-del{border:0;background:rgba(239,68,68,.25);color:#fca5a5;width:20px;height:20px;border-radius:6px;font-weight:900;cursor:pointer;padding:0;}";
     document.head.appendChild(st);
   }
 
-  function findInput(ids, labelRegex) {
-    for (const id of ids) {
-      const el = document.getElementById(id);
-      if (el) return el;
-    }
-    const all = Array.from(document.querySelectorAll("input, select"));
-    return all.find((el) => labelRegex.test((el.id || "") + " " + (el.name || "") + " " + (el.placeholder || ""))) || null;
+  /* 2. Smart Keyboard Everywhere (Numbers -> decimal, Text -> text) */
+  function fixKeyboards(root) {
+    (root || document).querySelectorAll("input, textarea").forEach((el) => {
+      if (el.type === "hidden" || el.type === "checkbox" || el.type === "radio" || el.type === "file" || el.type === "date" || el.type === "time") return;
+      const meta = ((el.id || "") + " " + (el.name || "") + " " + (el.placeholder || "")).toLowerCase();
+      const isText = el.tagName === "TEXTAREA" || /reason|note|name|remark|comment|email|pass|search|title|desc|msg|text/i.test(meta);
+      const isNum = el.type === "number" || (!isText && /counter|loss|min|hr|hour|speed|pack|carton|test|store|reprocess|leak|damage|qty|count|num|prod|eff|stop|plan/i.test(meta));
+      if (isNum) el.setAttribute("inputmode", "decimal");
+      else if (isText) el.setAttribute("inputmode", "text");
+    });
   }
 
+  /* 3. Production Page: Stop Time +X min below 0 */
+  function updateStopExtra() {
+    try {
+      const oldC = parseFloat(document.getElementById("oldCounter")?.value) || 0;
+      const curC = parseFloat(document.getElementById("counter")?.value) || 0;
+      const diffC = Math.max(0, curC - oldC);
+      const r = typeof window.getCalc === "function" ? window.getCalc() : null;
+      const sp = Number(r?.speed || r?.capacity || document.getElementById("speed")?.value || 0);
+      const runMin = Number(r?.runMinutes ?? r?.totalMinutes ?? r?.netMinutes ?? r?.plannedMinutes ?? 0);
+      const prodMin = Number(r?.productionMinute || (sp > 0 ? diffC / (sp / 60) : 0));
+      const extra = (prodMin > 0 && runMin > 0) ? Math.round(prodMin - runMin) : 0;
+
+      document.querySelectorAll("#results .result, #results .summary-cell").forEach((cell) => {
+        const sm = cell.querySelector("small");
+        if (!sm || !/stop/i.test(sm.textContent || "")) return;
+        cell.querySelectorAll(".v36-extra-min").forEach((x) => x.remove());
+        if (extra > 0) {
+          const tag = document.createElement("span");
+          tag.className = "v36-extra-min";
+          tag.textContent = "+" + extra + " min";
+          cell.appendChild(tag);
+        }
+      });
+    } catch (_) {}
+  }
+
+  ["calculate", "runManualCalculate"].forEach((fn) => {
+    const orig = window[fn];
+    if (typeof orig === "function" && !orig.__v3617Wrapped) {
+      const w = function () {
+        const res = orig.apply(this, arguments);
+        setTimeout(updateStopExtra, 30);
+        return res;
+      };
+      w.__v3617Wrapped = true;
+      window[fn] = w;
+    }
+  });
+
+  /* 4. Production Page: Bottom Reset -> Next/Enter + small Back */
   function setVal(el, val) {
     if (!el || val === undefined || val === null || val === "") return;
     el.value = val;
@@ -2310,8 +2114,8 @@
   }
 
   function getShiftDefaultStop() {
-    const shEl = findInput(["shift", "shiftSelect", "prodShift"], /shift/i);
-    const v = String(shEl?.value || "").toUpperCase();
+    const sh = document.getElementById("shift") || document.querySelector("select[id*=shift i]");
+    const v = String(sh?.value || "").toUpperCase();
     if (v.includes("A")) return "14:00";
     if (v.includes("B")) return "22:00";
     if (v.includes("C")) return "06:00";
@@ -2341,28 +2145,24 @@
   }
 
   function upgradeBottomReset() {
-    const btns = Array.from(document.querySelectorAll("button"));
-    const calcBtn = btns.find((b) => /calculates*summary/i.test(b.textContent || ""));
-    const saveBtn = btns.find((b) => /saves*report/i.test(b.textContent || ""));
-    const anchor = saveBtn || calcBtn;
-    if (!anchor) return;
-    const container = anchor.closest("div, section, footer") || anchor.parentElement;
-    if (!container || container.querySelector(".v3616-btn-pair")) return;
-
-    const resetBtn = Array.from(container.querySelectorAll("button")).find((b) => /^reset$/i.test((b.textContent || "").trim()));
+    const actions = Array.from(document.querySelectorAll(".actions")).find((div) =>
+      /calculates*summary/i.test(div.textContent || "")
+    );
+    if (!actions || actions.querySelector(".v3617-btn-pair")) return;
+    const resetBtn = Array.from(actions.querySelectorAll("button")).find((b) => /reset/i.test(b.textContent || ""));
     if (!resetBtn) return;
 
     const pair = document.createElement("div");
-    pair.className = "v3616-btn-pair";
+    pair.className = "v3617-btn-pair";
 
     const nextBtn = document.createElement("button");
     nextBtn.type = "button";
-    nextBtn.className = resetBtn.className + " v3616-next-btn";
+    nextBtn.className = resetBtn.className + " v3617-next-btn";
     nextBtn.textContent = "Next / Enter";
 
     const backBtn = document.createElement("button");
     backBtn.type = "button";
-    backBtn.className = "secondary v3616-back-btn";
+    backBtn.className = "secondary v3617-back-btn";
     backBtn.textContent = "Back";
 
     resetBtn.style.display = "none";
@@ -2371,12 +2171,12 @@
     pair.appendChild(backBtn);
 
     nextBtn.onclick = () => {
-      const startEl = findInput(["startTime", "prodStart", "productionStart", "start"], /start.*time|prod.*start/i);
-      const stopEl = findInput(["stopTime", "prodStop", "productionStop", "stop"], /stop.*time|prod.*stop/i);
-      const oldCEl = findInput(["oldCounter"], /old.*counter/i);
-      const curCEl = findInput(["counter", "totalCounter", "newCounter"], /^(counter|totalcounter|newcounter)$/i);
-      const mStartEl = findInput(["machineHrsStart", "machHrsStart"], /machine.*start|hrs.*start/i);
-      const mStopEl = findInput(["machineHrsStop", "machineHrsStopInput", "machHrsStop"], /machine.*stop|hrs.*stop/i);
+      const startEl = document.getElementById("startTime") || document.querySelector("input[id*=start i][type=time], input[id*=startTime i]");
+      const stopEl = document.getElementById("stopTime") || document.querySelector("input[id*=stop i][type=time], input[id*=stopTime i]");
+      const oldCEl = document.getElementById("oldCounter");
+      const curCEl = document.getElementById("counter");
+      const mStartEl = document.getElementById("machineHrsStart") || document.querySelector("input[id*=machineHrsStart i]");
+      const mStopEl = document.getElementById("machineHrsStop") || document.getElementById("machineHrsStopInput") || document.querySelector("input[id*=machineHrsStop i]");
 
       const prevStop = stopEl?.value || "";
       const prevCounter = curCEl?.value || "";
@@ -2395,11 +2195,180 @@
     };
 
     backBtn.onclick = () => {
-      if (!backStack.length) return;
-      restoreSnapshot(backStack.pop());
+      if (backStack.length) restoreSnapshot(backStack.pop());
     };
   }
 
-  setTimeout(() => { injectStyle(); upgradeBottomReset(); }, 300);
-  setTimeout(upgradeBottomReset, 1200);
+  /* 5. PDF Viewer ONLY: Add Note & Add Photo at the VERY BOTTOM inside PDF */
+  function wrapPdfViewer() {
+    const orig = window.openPdfViewer;
+    if (typeof orig !== "function" || orig.__v3617PdfWrapped) return;
+    const w = function (title, htmlDoc) {
+      const key = String(title || "pdf").trim();
+      const notes = loadMap(NOTES_KEY);
+      const photos = loadMap(PHOTOS_KEY);
+      const noteHtml = notes[key] ? "<div style=\"margin-top:8px;font-size:13px;font-weight:700;white-space:pre-wrap;color:#0f172a\">Note: " + notes[key].replace(/</g, "&lt;") + "</div>" : "";
+      const photoHtml = (photos[key] || []).map((src) => "<img src=\"" + src + "\" style=\"width:90px;height:90px;object-fit:cover;border-radius:8px;border:1.5px solid #0284c7;margin:4px\" onclick=\"window.parent.v36OpenPhotoZoom&&window.parent.v36OpenPhotoZoom(this.src)\">").join("");
+
+      const footerBlock =
+        "<div id=\"v3617-pdf-footer\" style=\"margin:18px 0 8px;padding:10px;border-top:1.5px dashed #94a3b8;font-family:sans-serif\">" +
+        "<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px\">" +
+        "<button type=\"button\" onclick=\"window.parent.__v3617AddPdfNote(" + JSON.stringify(key) + ")\" style=\"padding:6px 12px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:800;cursor:pointer\">📝 Add Note</button>" +
+        "<button type=\"button\" onclick=\"window.parent.__v3617AddPdfPhoto(" + JSON.stringify(key) + ")\" style=\"padding:6px 12px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:800;cursor:pointer\">📷 Add Photo</button>" +
+        "</div>" + noteHtml + "<div>" + photoHtml + "</div></div>";
+
+      let doc = String(htmlDoc || "");
+      if (doc.includes("</body>")) doc = doc.replace("</body>", footerBlock + "</body>");
+      else doc += footerBlock;
+
+      window.__v3617LastPdf = { title, rawHtml: htmlDoc };
+      return orig.call(this, title, doc);
+    };
+    w.__v3617PdfWrapped = true;
+    window.openPdfViewer = w;
+  }
+
+  window.__v3617AddPdfNote = function (key) {
+    const m = loadMap(NOTES_KEY);
+    const val = prompt("Write Note for this PDF:", m[key] || "");
+    if (val !== null) {
+      m[key] = val.trim();
+      saveMap(NOTES_KEY, m);
+      if (window.__v3617LastPdf) window.openPdfViewer(window.__v3617LastPdf.title, window.__v3617LastPdf.rawHtml);
+    }
+  };
+
+  window.__v3617AddPdfPhoto = function (key) {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = "image/*";
+    inp.onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const m = loadMap(PHOTOS_KEY);
+        if (!Array.isArray(m[key])) m[key] = [];
+        m[key].push(r.result);
+        saveMap(PHOTOS_KEY, m);
+        if (window.__v3617LastPdf) window.openPdfViewer(window.__v3617LastPdf.title, window.__v3617LastPdf.rawHtml);
+      };
+      r.readAsDataURL(f);
+    };
+    inp.click();
+  };
+
+  /* 6. C-Shift Efficiency Chips BELOW "C-Shift Efficiency (Line No)" (Actual Hours + Exact Box Eff) */
+  function renderEffChips(gId, host) {
+    const list = effMap[gId] || [];
+    host.innerHTML = "";
+    list.forEach((it, idx) => {
+      const row = document.createElement("div");
+      row.className = "v3617-chip";
+      row.innerHTML =
+        "<div class=\"v3617-vals\">" +
+        "<span>#" + (idx + 1) + "</span>" +
+        "<span style=\"color:#c084fc\">Plan: " + it.planMin + "m</span>" +
+        "<span style=\"color:#38bdf8\">Actual: " + it.actualHr + "</span>" +
+        "<span style=\"color:#fbbf24\">Stop: " + it.stopMin + "m</span>" +
+        "<span style=\"color:#34d399\">Eff: " + it.effText + "</span>" +
+        "</div><button type=\"button\" class=\"v3617-del\">×</button>";
+      row.querySelector(".v3617-del").onclick = () => { effMap[gId].splice(idx, 1); renderEffChips(gId, host); };
+      host.appendChild(row);
+    });
+  }
+
+  function getEffHostBelowHeader(gId, prodInput) {
+    const card = prodInput.closest(".tp-product-card, .tp-card, .card, section") || prodInput.parentElement?.parentElement;
+    if (!card) return null;
+    let host = card.querySelector(".v3617-eff-chips[data-gid=\"" + gId + "\"]");
+    if (!host) {
+      host = document.createElement("div");
+      host.className = "v3617-eff-chips";
+      host.setAttribute("data-gid", gId);
+      const effHeader = Array.from(card.querySelectorAll("div, h3, h4, span, b, strong")).find((el) =>
+        /c[s-]*shifts*efficiency/i.test((el.textContent || "").trim()) && el.children.length <= 2
+      );
+      if (effHeader) effHeader.insertAdjacentElement("afterend", host);
+      else prodInput.parentElement.insertAdjacentElement("beforebegin", host);
+    }
+    return host;
+  }
+
+  function readExactEffText(gId, card) {
+    const byId =
+      document.getElementById("tpEffPct_" + gId) ||
+      document.getElementById("tpEff_" + gId) ||
+      document.getElementById("tpEfficiency_" + gId) ||
+      document.getElementById("tpEffVal_" + gId);
+    if (byId && /%/.test(byId.textContent || byId.value || "")) {
+      return (byId.textContent || byId.value).trim();
+    }
+    if (card) {
+      const pctEl = Array.from(card.querySelectorAll("strong, b, span, div")).find((el) =>
+        !el.closest(".v3617-eff-chips") && el.children.length === 0 && /^s*d+(?:.d+)?s*%s*$/.test(el.textContent || "")
+      );
+      if (pctEl) return pctEl.textContent.trim();
+    }
+    return "";
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    const t = e.target;
+    if (!t || (t.tagName !== "INPUT" && t.tagName !== "TEXTAREA")) return;
+
+    const card = t.closest(".tp-product-card, .tp-card, .card, section") || t.parentElement?.parentElement;
+    if (!card) return;
+    const inputs = Array.from(card.querySelectorAll("input"));
+    const lossInp = inputs.find((i) => /loss/i.test((i.id || "") + " " + (i.placeholder || "")));
+    const counterInp = inputs.find((i) => /counter|prod/i.test((i.id || "") + " " + (i.placeholder || "")) && !/tpProdMin_/i.test(i.id || ""));
+
+    if (t.id && t.id.startsWith("tpProdMin_")) {
+      e.preventDefault();
+      const gId = t.id.replace("tpProdMin_", "");
+      const planEl = document.getElementById("tpPlannedMin_" + gId);
+      const actEl = document.getElementById("tpActualRunHr_" + gId);
+      const planMin = Math.round(num(planEl?.textContent || planEl?.value) || num(t.value));
+      const actRaw = (actEl?.textContent || actEl?.value || "").trim();
+      const actHrNum = num(actRaw);
+      const actualHr = actRaw ? (/[a-zA-Z]/.test(actRaw) ? actRaw : actRaw + " hr") : (actHrNum.toFixed(2) + " hr");
+      const actualMin = Math.round(actHrNum * 60);
+
+      if (planMin > 0 || actHrNum > 0) {
+        const stopMin = Math.max(0, Math.round(planMin - actualMin));
+        const exactEff = readExactEffText(gId, card) || ((planMin > 0 ? ((actualMin / planMin) * 100).toFixed(1) : "0.0") + "%");
+        const host = getEffHostBelowHeader(gId, t);
+        if (host) {
+          if (!effMap[gId]) effMap[gId] = [];
+          effMap[gId].push({ planMin, actualHr, stopMin, effText: exactEff });
+          renderEffChips(gId, host);
+        }
+      }
+      t.value = "";
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+      const trig = lossInp || counterInp;
+      if (trig) trig.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+      if (counterInp) setTimeout(() => { counterInp.scrollIntoView({ behavior: "smooth", block: "center" }); counterInp.focus(); }, 100);
+      return;
+    }
+
+    const meta = ((t.id || "") + " " + (t.name || "") + " " + (t.placeholder || "")).toLowerCase();
+    if (meta.includes("reason")) {
+      e.preventDefault();
+      const trig = lossInp || counterInp;
+      if (trig) trig.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+      if (counterInp) setTimeout(() => { counterInp.scrollIntoView({ behavior: "smooth", block: "center" }); counterInp.focus(); }, 100);
+    }
+  }, true);
+
+  function boot() {
+    injectStyles();
+    upgradeBottomReset();
+    wrapPdfViewer();
+    fixKeyboards(document);
+  }
+  setTimeout(boot, 300);
+  setTimeout(boot, 1400);
+  new MutationObserver(() => fixKeyboards(document)).observe(document.documentElement, { childList: true, subtree: true });
 })();
