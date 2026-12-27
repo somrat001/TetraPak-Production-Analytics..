@@ -2020,11 +2020,12 @@
 })();
 
 
-/* === V36.17 MASTER FIX (Exact Selectors + Actual Hours & Exact Eff) === */
+
+/* === V36.18 CLEAN FIX (Bottom Next/Back, Stop +X min, C-Shift Eff Below Header) === */
 (function () {
   "use strict";
-  if (window.__v3617MasterFix) return;
-  window.__v3617MasterFix = true;
+  if (window.__v3618CleanFix) return;
+  window.__v3618CleanFix = true;
 
   const NOTES_KEY = "narPdfNotes_v3617";
   const PHOTOS_KEY = "narPdfPhotos_v3617";
@@ -2035,52 +2036,64 @@
   function saveMap(k, o) { try { localStorage.setItem(k, JSON.stringify(o)); } catch (_) {} }
   function num(v) { const m = String(v || "").match(/(\d+(?:\.\d+)?)/); return m ? Number(m[1]) : 0; }
 
-  /* 1. CSS: Bigger Reason Font + Next/Back Pair + Stop Extra + Eff Chips */
   function injectStyles() {
-    if (document.getElementById("v3617-style")) return;
+    if (document.getElementById("v3618-style")) return;
     const st = document.createElement("style");
-    st.id = "v3617-style";
+    st.id = "v3618-style";
     st.textContent =
       "#tpreport .tp-reason-wrap textarea, textarea[id*=reason i], input[id*=reason i], textarea[placeholder*=reason i]{font-size:17px !important;line-height:1.35 !important;min-height:42px !important;}" +
       ".v36-extra-min{display:block;color:#22c55e;font-size:12px;font-weight:800;margin-top:2px;}" +
-      ".v3617-btn-pair{display:flex;gap:6px;flex:1 1 auto;align-items:stretch;}" +
-      ".v3617-next-btn{flex:1 1 auto;}" +
-      ".v3617-back-btn{flex:0 0 auto;min-width:56px;padding:8px 10px !important;font-size:12px !important;}" +
-      ".v3617-eff-chips{display:flex;flex-direction:column;gap:5px;margin:6px 0 8px;}" +
-      ".v3617-chip{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:9px;background:rgba(14,165,233,.15);border:1.2px solid rgba(56,189,248,.45);font-size:11.5px;font-weight:800;color:#e0f2fe;}" +
-      "body[data-theme=arctic] .v3617-chip,body[data-theme=champagne] .v3617-chip{background:#eaf4ff;border-color:#93c5fd;color:#0f294d;}" +
-      ".v3617-vals{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}" +
-      ".v3617-del{border:0;background:rgba(239,68,68,.25);color:#fca5a5;width:20px;height:20px;border-radius:6px;font-weight:900;cursor:pointer;padding:0;}";
+      ".v3618-btn-pair{display:flex;gap:6px;flex:1 1 auto;align-items:stretch;width:100%;}" +
+      ".v3618-next-btn{flex:1 1 auto;}" +
+      ".v3618-back-btn{flex:0 0 auto;min-width:56px;padding:8px 10px !important;font-size:12px !important;}" +
+      ".v3618-eff-chips{display:flex;flex-direction:column;gap:5px;margin:6px 0 8px;}" +
+      ".v3618-chip{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:9px;background:rgba(14,165,233,.15);border:1.2px solid rgba(56,189,248,.45);font-size:11.5px;font-weight:800;color:#e0f2fe;}" +
+      "body[data-theme=arctic] .v3618-chip,body[data-theme=champagne] .v3618-chip{background:#eaf4ff;border-color:#93c5fd;color:#0f294d;}" +
+      ".v3618-vals{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}" +
+      ".v3618-del{border:0;background:rgba(239,68,68,.25);color:#fca5a5;width:20px;height:20px;border-radius:6px;font-weight:900;cursor:pointer;padding:0;}";
     document.head.appendChild(st);
   }
 
-  /* 2. Smart Keyboard Everywhere (Numbers -> decimal, Text -> text) */
+  /* 1. Smart Keyboards Everywhere */
   function fixKeyboards(root) {
     (root || document).querySelectorAll("input, textarea").forEach((el) => {
-      if (el.type === "hidden" || el.type === "checkbox" || el.type === "radio" || el.type === "file" || el.type === "date" || el.type === "time") return;
+      if (["hidden","checkbox","radio","file","date","time"].includes(el.type)) return;
       const meta = ((el.id || "") + " " + (el.name || "") + " " + (el.placeholder || "")).toLowerCase();
-      const isText = el.tagName === "TEXTAREA" || /reason|note|name|remark|comment|email|pass|search|title|desc|msg|text/i.test(meta);
-      const isNum = el.type === "number" || (!isText && /counter|loss|min|hr|hour|speed|pack|carton|test|store|reprocess|leak|damage|qty|count|num|prod|eff|stop|plan/i.test(meta));
+      const isText = el.tagName === "TEXTAREA" || /reason|note|name|remark|comment|email|pass|search|title|desc|msg|text/.test(meta);
+      const isNum = el.type === "number" || (!isText && /counter|loss|min|hr|hour|speed|pack|carton|test|store|reprocess|leak|damage|qty|count|num|prod|eff|stop|plan/.test(meta));
       if (isNum) el.setAttribute("inputmode", "decimal");
       else if (isText) el.setAttribute("inputmode", "text");
     });
   }
 
-  /* 3. Production Page: Stop Time +X min below 0 */
+  /* 2. Stop Time +X min below 0 */
+  function parseTimeMin(val) {
+    const m = String(val || "").match(/^(\d{1,2}):(\d{2})/);
+    return m ? (Number(m[1]) * 60 + Number(m[2])) : null;
+  }
+
   function updateStopExtra() {
     try {
+      const r = typeof window.getCalc === "function" ? window.getCalc() : null;
       const oldC = parseFloat(document.getElementById("oldCounter")?.value) || 0;
       const curC = parseFloat(document.getElementById("counter")?.value) || 0;
       const diffC = Math.max(0, curC - oldC);
-      const r = typeof window.getCalc === "function" ? window.getCalc() : null;
-      const sp = Number(r?.speed || r?.capacity || document.getElementById("speed")?.value || 0);
-      const runMin = Number(r?.runMinutes ?? r?.totalMinutes ?? r?.netMinutes ?? r?.plannedMinutes ?? 0);
-      const prodMin = Number(r?.productionMinute || (sp > 0 ? diffC / (sp / 60) : 0));
+      const sp = Number(r?.capacity || r?.speed || document.getElementById("speed")?.value || 0);
+      const prodMin = Number(r?.production || r?.productionMinute || (sp > 0 ? diffC / (sp / 60) : 0));
+
+      let runMin = Number(r?.runMinutes ?? r?.totalMinutes ?? r?.netMinutes ?? r?.plannedMinutes ?? 0);
+      if (!runMin) {
+        const sEl = document.getElementById("startTime") || document.querySelector("input[type=time][id*=start i]");
+        const eEl = document.getElementById("stopTime") || document.querySelector("input[type=time][id*=stop i]");
+        const sM = parseTimeMin(sEl?.value);
+        const eM = parseTimeMin(eEl?.value);
+        if (sM !== null && eM !== null) runMin = eM > sM ? (eM - sM) : (1440 - sM + eM);
+      }
       const extra = (prodMin > 0 && runMin > 0) ? Math.round(prodMin - runMin) : 0;
 
       document.querySelectorAll("#results .result, #results .summary-cell").forEach((cell) => {
         const sm = cell.querySelector("small");
-        if (!sm || !/stop/i.test(sm.textContent || "")) return;
+        if (!sm || !sm.textContent.toLowerCase().includes("stop")) return;
         cell.querySelectorAll(".v36-extra-min").forEach((x) => x.remove());
         if (extra > 0) {
           const tag = document.createElement("span");
@@ -2092,20 +2105,7 @@
     } catch (_) {}
   }
 
-  ["calculate", "runManualCalculate"].forEach((fn) => {
-    const orig = window[fn];
-    if (typeof orig === "function" && !orig.__v3617Wrapped) {
-      const w = function () {
-        const res = orig.apply(this, arguments);
-        setTimeout(updateStopExtra, 30);
-        return res;
-      };
-      w.__v3617Wrapped = true;
-      window[fn] = w;
-    }
-  });
-
-  /* 4. Production Page: Bottom Reset -> Next/Enter + small Back */
+  /* 3. Bottom Reset -> Next/Enter + Small Back */
   function setVal(el, val) {
     if (!el || val === undefined || val === null || val === "") return;
     el.value = val;
@@ -2125,7 +2125,7 @@
   function snapshotForm() {
     const snap = {};
     document.querySelectorAll("input, select, textarea").forEach((el) => {
-      if (el.id && el.type !== "file" && el.type !== "button" && el.type !== "submit") {
+      if (el.id && !["file","button","submit"].includes(el.type)) {
         snap[el.id] = el.type === "checkbox" ? el.checked : el.value;
       }
     });
@@ -2146,23 +2146,25 @@
 
   function upgradeBottomReset() {
     const actions = Array.from(document.querySelectorAll(".actions")).find((div) =>
-      /calculates*summary/i.test(div.textContent || "")
+      (div.textContent || "").toLowerCase().includes("calculate summary")
     );
-    if (!actions || actions.querySelector(".v3617-btn-pair")) return;
-    const resetBtn = Array.from(actions.querySelectorAll("button")).find((b) => /reset/i.test(b.textContent || ""));
+    if (!actions || actions.querySelector(".v3618-btn-pair")) return;
+    const resetBtn = Array.from(actions.querySelectorAll("button")).find((b) =>
+      (b.textContent || "").toLowerCase().includes("reset")
+    );
     if (!resetBtn) return;
 
     const pair = document.createElement("div");
-    pair.className = "v3617-btn-pair";
+    pair.className = "v3618-btn-pair";
 
     const nextBtn = document.createElement("button");
     nextBtn.type = "button";
-    nextBtn.className = resetBtn.className + " v3617-next-btn";
+    nextBtn.className = resetBtn.className + " v3618-next-btn";
     nextBtn.textContent = "Next / Enter";
 
     const backBtn = document.createElement("button");
     backBtn.type = "button";
-    backBtn.className = "secondary v3617-back-btn";
+    backBtn.className = "secondary v3618-back-btn";
     backBtn.textContent = "Back";
 
     resetBtn.style.display = "none";
@@ -2171,8 +2173,8 @@
     pair.appendChild(backBtn);
 
     nextBtn.onclick = () => {
-      const startEl = document.getElementById("startTime") || document.querySelector("input[id*=start i][type=time], input[id*=startTime i]");
-      const stopEl = document.getElementById("stopTime") || document.querySelector("input[id*=stop i][type=time], input[id*=stopTime i]");
+      const startEl = document.getElementById("startTime") || document.querySelector("input[type=time][id*=start i]");
+      const stopEl = document.getElementById("stopTime") || document.querySelector("input[type=time][id*=stop i]");
       const oldCEl = document.getElementById("oldCounter");
       const curCEl = document.getElementById("counter");
       const mStartEl = document.getElementById("machineHrsStart") || document.querySelector("input[id*=machineHrsStart i]");
@@ -2199,22 +2201,22 @@
     };
   }
 
-  /* 5. PDF Viewer ONLY: Add Note & Add Photo at the VERY BOTTOM inside PDF */
+  /* 4. PDF Viewer Footer: Add Note & Add Photo at the VERY BOTTOM */
   function wrapPdfViewer() {
     const orig = window.openPdfViewer;
-    if (typeof orig !== "function" || orig.__v3617PdfWrapped) return;
+    if (typeof orig !== "function" || orig.__v3618PdfWrapped) return;
     const w = function (title, htmlDoc) {
       const key = String(title || "pdf").trim();
       const notes = loadMap(NOTES_KEY);
       const photos = loadMap(PHOTOS_KEY);
-      const noteHtml = notes[key] ? "<div style=\"margin-top:8px;font-size:13px;font-weight:700;white-space:pre-wrap;color:#0f172a\">Note: " + notes[key].replace(/</g, "&lt;") + "</div>" : "";
-      const photoHtml = (photos[key] || []).map((src) => "<img src=\"" + src + "\" style=\"width:90px;height:90px;object-fit:cover;border-radius:8px;border:1.5px solid #0284c7;margin:4px\" onclick=\"window.parent.v36OpenPhotoZoom&&window.parent.v36OpenPhotoZoom(this.src)\">").join("");
+      const noteHtml = notes[key] ? '<div style="margin-top:8px;font-size:13px;font-weight:700;white-space:pre-wrap;color:#0f172a">Note: ' + notes[key].replace(/</g, "&lt;") + "</div>" : "";
+      const photoHtml = (photos[key] || []).map((src) => '<img src="' + src + '" style="width:90px;height:90px;object-fit:cover;border-radius:8px;border:1.5px solid #0284c7;margin:4px" onclick="window.parent.v36OpenPhotoZoom&&window.parent.v36OpenPhotoZoom(this.src)">').join("");
 
       const footerBlock =
-        "<div id=\"v3617-pdf-footer\" style=\"margin:18px 0 8px;padding:10px;border-top:1.5px dashed #94a3b8;font-family:sans-serif\">" +
-        "<div style=\"display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px\">" +
-        "<button type=\"button\" onclick=\"window.parent.__v3617AddPdfNote(" + JSON.stringify(key) + ")\" style=\"padding:6px 12px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:800;cursor:pointer\">📝 Add Note</button>" +
-        "<button type=\"button\" onclick=\"window.parent.__v3617AddPdfPhoto(" + JSON.stringify(key) + ")\" style=\"padding:6px 12px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:800;cursor:pointer\">📷 Add Photo</button>" +
+        '<div id="v3618-pdf-footer" style="margin:18px 0 8px;padding:10px;border-top:1.5px dashed #94a3b8;font-family:sans-serif">' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">' +
+        '<button type="button" onclick="window.parent.__v3617AddPdfNote(' + JSON.stringify(key) + ')" style="padding:6px 12px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:800;cursor:pointer">📝 Add Note</button>' +
+        '<button type="button" onclick="window.parent.__v3617AddPdfPhoto(' + JSON.stringify(key) + ')" style="padding:6px 12px;border-radius:8px;border:1px solid #0284c7;background:#e0f2fe;color:#0369a1;font-weight:800;cursor:pointer">📷 Add Photo</button>' +
         "</div>" + noteHtml + "<div>" + photoHtml + "</div></div>";
 
       let doc = String(htmlDoc || "");
@@ -2224,7 +2226,7 @@
       window.__v3617LastPdf = { title, rawHtml: htmlDoc };
       return orig.call(this, title, doc);
     };
-    w.__v3617PdfWrapped = true;
+    w.__v3618PdfWrapped = true;
     window.openPdfViewer = w;
   }
 
@@ -2258,39 +2260,38 @@
     inp.click();
   };
 
-  /* 6. C-Shift Efficiency Chips BELOW "C-Shift Efficiency (Line No)" (Actual Hours + Exact Box Eff) */
+  /* 5. C-Shift Efficiency Chips BELOW "C-Shift Efficiency (Line No)" + Hide All on Enter */
   function renderEffChips(gId, host) {
     const list = effMap[gId] || [];
     host.innerHTML = "";
     list.forEach((it, idx) => {
       const row = document.createElement("div");
-      row.className = "v3617-chip";
+      row.className = "v3618-chip";
       row.innerHTML =
-        "<div class=\"v3617-vals\">" +
+        '<div class="v3618-vals">' +
         "<span>#" + (idx + 1) + "</span>" +
-        "<span style=\"color:#c084fc\">Plan: " + it.planMin + "m</span>" +
-        "<span style=\"color:#38bdf8\">Actual: " + it.actualHr + "</span>" +
-        "<span style=\"color:#fbbf24\">Stop: " + it.stopMin + "m</span>" +
-        "<span style=\"color:#34d399\">Eff: " + it.effText + "</span>" +
-        "</div><button type=\"button\" class=\"v3617-del\">×</button>";
-      row.querySelector(".v3617-del").onclick = () => { effMap[gId].splice(idx, 1); renderEffChips(gId, host); };
+        '<span style="color:#c084fc">Plan: ' + it.planMin + "m</span>" +
+        '<span style="color:#38bdf8">Actual: ' + it.actualHr + "</span>" +
+        '<span style="color:#fbbf24">Stop: ' + it.stopMin + "m</span>" +
+        '<span style="color:#34d399">Eff: ' + it.effText + "</span>" +
+        '</div><button type="button" class="v3618-del">×</button>';
+      row.querySelector(".v3618-del").onclick = () => { effMap[gId].splice(idx, 1); renderEffChips(gId, host); };
       host.appendChild(row);
     });
   }
 
-  function getEffHostBelowHeader(gId, prodInput) {
-    const card = prodInput.closest(".tp-product-card, .tp-card, .card, section") || prodInput.parentElement?.parentElement;
-    if (!card) return null;
-    let host = card.querySelector(".v3617-eff-chips[data-gid=\"" + gId + "\"]");
+  function getEffHostBelowHeader(gId, card, prodInput) {
+    let host = card.querySelector('.v3618-eff-chips[data-gid="' + gId + '"]');
     if (!host) {
       host = document.createElement("div");
-      host.className = "v3617-eff-chips";
+      host.className = "v3618-eff-chips";
       host.setAttribute("data-gid", gId);
-      const effHeader = Array.from(card.querySelectorAll("div, h3, h4, span, b, strong")).find((el) =>
-        /c[s-]*shifts*efficiency/i.test((el.textContent || "").trim()) && el.children.length <= 2
-      );
+      const effHeader = Array.from(card.querySelectorAll("div, h3, h4, span, b, strong, label")).find((el) => {
+        const txt = (el.textContent || "").toLowerCase();
+        return (txt.includes("c-shift efficiency") || txt.includes("c shift efficiency")) && el.children.length <= 2;
+      });
       if (effHeader) effHeader.insertAdjacentElement("afterend", host);
-      else prodInput.parentElement.insertAdjacentElement("beforebegin", host);
+      else prodInput.closest(".tp-data-row")?.insertAdjacentElement("beforebegin", host);
     }
     return host;
   }
@@ -2301,16 +2302,37 @@
       document.getElementById("tpEff_" + gId) ||
       document.getElementById("tpEfficiency_" + gId) ||
       document.getElementById("tpEffVal_" + gId);
-    if (byId && /%/.test(byId.textContent || byId.value || "")) {
-      return (byId.textContent || byId.value).trim();
+    if (byId && /%/.test(byId.textContent || byId.value || "")) return (byId.textContent || byId.value).trim();
+    const pctEl = Array.from(card.querySelectorAll("strong, b, span, div")).find((el) =>
+      !el.closest(".v3618-eff-chips") && el.children.length === 0 && /^\s*\d+(?:\.\d+)?\s*%\s*$/.test(el.textContent || "")
+    );
+    return pctEl ? pctEl.textContent.trim() : "";
+  }
+
+  function commitProdMin(card) {
+    const pInp = card.querySelector('input[id^="tpProdMin_"]');
+    if (!pInp || !pInp.value.trim()) return;
+    const gId = pInp.id.replace("tpProdMin_", "");
+    const planEl = document.getElementById("tpPlannedMin_" + gId);
+    const actEl = document.getElementById("tpActualRunHr_" + gId);
+    const planMin = Math.round(num(planEl?.textContent || planEl?.value) || num(pInp.value));
+    const actRaw = (actEl?.textContent || actEl?.value || "").trim();
+    const actHrNum = num(actRaw);
+    const actualHr = actRaw ? (/[a-zA-Z]/.test(actRaw) ? actRaw : actRaw + " hr") : (actHrNum.toFixed(2) + " hr");
+    const actualMin = Math.round(actHrNum * 60);
+
+    if (planMin > 0 || actHrNum > 0) {
+      const stopMin = Math.max(0, Math.round(planMin - actualMin));
+      const exactEff = readExactEffText(gId, card) || ((planMin > 0 ? ((actualMin / planMin) * 100).toFixed(1) : "0.0") + "%");
+      const host = getEffHostBelowHeader(gId, card, pInp);
+      if (host) {
+        if (!effMap[gId]) effMap[gId] = [];
+        effMap[gId].push({ planMin, actualHr, stopMin, effText: exactEff });
+        renderEffChips(gId, host);
+      }
     }
-    if (card) {
-      const pctEl = Array.from(card.querySelectorAll("strong, b, span, div")).find((el) =>
-        !el.closest(".v3617-eff-chips") && el.children.length === 0 && /^s*d+(?:.d+)?s*%s*$/.test(el.textContent || "")
-      );
-      if (pctEl) return pctEl.textContent.trim();
-    }
-    return "";
+    pInp.value = "";
+    pInp.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
   document.addEventListener("keydown", (e) => {
@@ -2322,31 +2344,11 @@
     if (!card) return;
     const inputs = Array.from(card.querySelectorAll("input"));
     const lossInp = inputs.find((i) => /loss/i.test((i.id || "") + " " + (i.placeholder || "")));
-    const counterInp = inputs.find((i) => /counter|prod/i.test((i.id || "") + " " + (i.placeholder || "")) && !/tpProdMin_/i.test(i.id || ""));
+    const counterInp = inputs.find((i) => /counter|prod/i.test((i.id || "") + " " + (i.placeholder || "")) && !(i.id || "").startsWith("tpProdMin_"));
 
     if (t.id && t.id.startsWith("tpProdMin_")) {
       e.preventDefault();
-      const gId = t.id.replace("tpProdMin_", "");
-      const planEl = document.getElementById("tpPlannedMin_" + gId);
-      const actEl = document.getElementById("tpActualRunHr_" + gId);
-      const planMin = Math.round(num(planEl?.textContent || planEl?.value) || num(t.value));
-      const actRaw = (actEl?.textContent || actEl?.value || "").trim();
-      const actHrNum = num(actRaw);
-      const actualHr = actRaw ? (/[a-zA-Z]/.test(actRaw) ? actRaw : actRaw + " hr") : (actHrNum.toFixed(2) + " hr");
-      const actualMin = Math.round(actHrNum * 60);
-
-      if (planMin > 0 || actHrNum > 0) {
-        const stopMin = Math.max(0, Math.round(planMin - actualMin));
-        const exactEff = readExactEffText(gId, card) || ((planMin > 0 ? ((actualMin / planMin) * 100).toFixed(1) : "0.0") + "%");
-        const host = getEffHostBelowHeader(gId, t);
-        if (host) {
-          if (!effMap[gId]) effMap[gId] = [];
-          effMap[gId].push({ planMin, actualHr, stopMin, effText: exactEff });
-          renderEffChips(gId, host);
-        }
-      }
-      t.value = "";
-      t.dispatchEvent(new Event("input", { bubbles: true }));
+      commitProdMin(card);
       const trig = lossInp || counterInp;
       if (trig) trig.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
       if (counterInp) setTimeout(() => { counterInp.scrollIntoView({ behavior: "smooth", block: "center" }); counterInp.focus(); }, 100);
@@ -2354,11 +2356,14 @@
     }
 
     const meta = ((t.id || "") + " " + (t.name || "") + " " + (t.placeholder || "")).toLowerCase();
-    if (meta.includes("reason")) {
-      e.preventDefault();
-      const trig = lossInp || counterInp;
-      if (trig) trig.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
-      if (counterInp) setTimeout(() => { counterInp.scrollIntoView({ behavior: "smooth", block: "center" }); counterInp.focus(); }, 100);
+    if (meta.includes("reason") || t === lossInp || t === counterInp) {
+      commitProdMin(card);
+      if (meta.includes("reason")) {
+        e.preventDefault();
+        const trig = lossInp || counterInp;
+        if (trig) trig.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+        if (counterInp) setTimeout(() => { counterInp.scrollIntoView({ behavior: "smooth", block: "center" }); counterInp.focus(); }, 100);
+      }
     }
   }, true);
 
@@ -2367,8 +2372,14 @@
     upgradeBottomReset();
     wrapPdfViewer();
     fixKeyboards(document);
+    updateStopExtra();
+    const resBox = document.getElementById("results");
+    if (resBox && !resBox.__v3618Obs) {
+      resBox.__v3618Obs = true;
+      new MutationObserver(() => setTimeout(updateStopExtra, 20)).observe(resBox, { childList: true, subtree: true });
+    }
   }
   setTimeout(boot, 300);
-  setTimeout(boot, 1400);
+  setTimeout(boot, 1200);
   new MutationObserver(() => fixKeyboards(document)).observe(document.documentElement, { childList: true, subtree: true });
 })();
