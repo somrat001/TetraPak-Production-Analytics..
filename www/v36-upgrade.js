@@ -2970,3 +2970,81 @@
   setTimeout(init, 300);
   setTimeout(init, 1200);
 })();
+
+
+/* === V36.32 GLOBAL SMART KEYBOARD (PRE-TAP + LABEL AWARE) + AUTO-SCROLL === */
+(function () {
+  "use strict";
+  if (window.__v3632Fix) return;
+  window.__v3632Fix = true;
+
+  const st = document.createElement("style");
+  st.textContent = ".tp-product-card input, .tp-product-card textarea { scroll-margin-top: 95px; scroll-margin-bottom: 160px; }";
+  document.head.appendChild(st);
+
+  const SKIP_TYPES = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "hidden", "date", "time", "datetime-local", "month", "week", "color", "range", "email", "password", "url"]);
+  const TEXT_RE = /reason|note|name|email|mail|pass|user|coupon|code|search|title|desc|msg|message|term|remark|comment|address|label|formula|brand|company|shift\s*name/i;
+  const NUM_RE = /counter|loss|carton|packet|pack|min|minute|hour|hr|speed|cap|capacity|cip|limit|day|days|qty|count|num|number|pct|percent|eff|target|total|empty|full|test|store|reprocess|leakage|damage|price|amount|rate|weight|ml|ltr|prod/i;
+
+  function getLabelText(el) {
+    const prev = el.previousElementSibling ? el.previousElementSibling.textContent : "";
+    const parent = el.parentElement ? el.parentElement.textContent : "";
+    return (prev + " " + (parent.length < 80 ? parent : "")).trim();
+  }
+
+  function applyInputMode(el) {
+    if (!el || el.tagName !== "INPUT") return;
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    if (SKIP_TYPES.has(type)) return;
+
+    const id = el.id || "";
+    const ph = el.getAttribute("placeholder") || "";
+    const lbl = getLabelText(el);
+    const meta = id + " " + (el.name || "") + " " + ph + " " + lbl;
+
+    if (/tpProdMin_/i.test(id)) {
+      el.setAttribute("inputmode", "tel");
+      return;
+    }
+    if (TEXT_RE.test(meta)) {
+      el.setAttribute("inputmode", "text");
+      return;
+    }
+    if (type === "number" || NUM_RE.test(meta) || /^\s*\d+(\.\d+)?\s*$/.test(ph) || /^\s*\d+(\.\d+)?\s*$/.test(el.value || "")) {
+      el.setAttribute("inputmode", "decimal");
+      return;
+    }
+    if (!el.hasAttribute("inputmode")) el.setAttribute("inputmode", "text");
+  }
+
+  function scanAll(root) {
+    (root || document).querySelectorAll("input").forEach(applyInputMode);
+  }
+
+  function scrollFocusedIntoView(el) {
+    if (!el || (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA")) return;
+    if (!el.closest(".tp-product-card, .tp-card")) return;
+    const doScroll = () => {
+      try {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      } catch (_) {
+        el.scrollIntoView(true);
+      }
+    };
+    setTimeout(doScroll, 260);
+    setTimeout(doScroll, 520);
+  }
+
+  document.addEventListener("pointerdown", (e) => { applyInputMode(e.target); }, true);
+  document.addEventListener("touchstart", (e) => { applyInputMode(e.target); }, true);
+  document.addEventListener("focusin", (e) => {
+    applyInputMode(e.target);
+    scrollFocusedIntoView(e.target);
+  }, true);
+
+  const obs = new MutationObserver(() => scanAll());
+  obs.observe(document.body, { childList: true, subtree: true });
+
+  setTimeout(scanAll, 200);
+  setTimeout(scanAll, 1200);
+})();
