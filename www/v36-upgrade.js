@@ -3048,3 +3048,13 @@
   setTimeout(scanAll, 200);
   setTimeout(scanAll, 1200);
 })();
+
+/* === V36.33 LOCK PRODUCT CARD VERTICAL LAYOUT === */
+(function () {
+  "use strict";
+  if (window.__v3633LayoutFix) return;
+  window.__v3633LayoutFix = true;
+  const st = document.createElement("style");
+  st.textContent = ".tp-product-card, .tp-card { flex-direction: column !important; align-items: stretch !important; } .tp-product-card > *, .tp-card > * { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }";
+  document.head.appendChild(st);
+})();
