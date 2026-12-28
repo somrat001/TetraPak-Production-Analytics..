@@ -2383,3 +2383,232 @@
   setTimeout(boot, 1200);
   new MutationObserver(() => fixKeyboards(document)).observe(document.documentElement, { childList: true, subtree: true });
 })();
+
+/* === V36.19 ALL-IN-ONE FIX === */
+(function () {
+  "use strict";
+  if (window.__v3619Fix) return;
+  window.__v3619Fix = true;
+
+  const LOGIN_KEY = "narSavedCreds_v3619";
+  const NOTES_KEY = "narPdfNotes_v3617";
+  const PHOTOS_KEY = "narPdfPhotos_v3617";
+
+  function loadMap(k) { try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch (_) { return {}; } }
+  function saveMap(k, o) { try { localStorage.setItem(k, JSON.stringify(o)); } catch (_) {} }
+
+  /* A. Stop Time +XX min using exact getCalc() formula (run - production) */
+  function fixStopExtraExact() {
+    try {
+      const l = document.getElementById("line")?.value;
+      const s = (window.settings && window.settings[l]) || (window.defaults && window.defaults[l]);
+      if (!s) return;
+      const dual = Array.isArray(window.dualSpeed) && window.dualSpeed.includes(l);
+      const speed = dual
+        ? (document.getElementById("speedMode")?.value === "low" ? s.low : s.high)
+        : (s.capacity || s.high);
+      const stVal = document.getElementById("start")?.value || "";
+      const enVal = document.getElementById("stop")?.value || "";
+      const elapsed = typeof window.mins === "function" ? window.mins(stVal, enVal) : 0;
+      const cip = parseFloat(document.getElementById("cipMinutes")?.value) || 0;
+      const production = Math.max(0, elapsed - cip);
+      const oldC = parseFloat(document.getElementById("oldCounter")?.value) || 0;
+      const curC = parseFloat(document.getElementById("counter")?.value) || 0;
+      const diff = Math.max(0, curC - oldC);
+      const carton = Math.max(1, s.carton || 1);
+      const packets = Math.floor(diff / carton) * carton;
+      const run = speed > 0 ? packets / speed : 0;
+      const extra = run > production ? Math.round(run - production) : 0;
+
+      document.querySelectorAll("#results .result, #results .summary-cell").forEach((cell) => {
+        const sm = cell.querySelector("small");
+        if (!sm || !sm.textContent.toLowerCase().includes("stop")) return;
+        cell.querySelectorAll(".v36-extra-min").forEach((x) => x.remove());
+        if (extra > 0) {
+          const tag = document.createElement("span");
+          tag.className = "v36-extra-min";
+          tag.style.cssText = "display:block;color:#22c55e;font-size:12px;font-weight:800;margin-top:2px;";
+          tag.textContent = "+" + extra + " min";
+          cell.appendChild(tag);
+        }
+      });
+    } catch (_) {}
+  }
+
+  /* B. Welcome Page: SignUp Terms & Conditions Link + Forgot Password Email-Only + Login Save Both */
+  function fixAuthUI() {
+    // 1. Forgot Password: keep ONLY Email + Reset button
+    const resetBtn = document.querySelector('button[onclick*="submitForgotPassword"]');
+    if (resetBtn) {
+      const box = resetBtn.closest("form, .welcome-form, .auth-panel, div");
+      if (box) {
+        box.querySelectorAll('input[type="password"], input[id*="newPass" i], input[id*="confirm" i], input[placeholder*="password" i]').forEach((inp) => {
+          const row = inp.closest(".field, .input-group, .form-group, label") || inp;
+          row.style.display = "none";
+        });
+      }
+    }
+
+    // 2. Sign Up: Add Terms & Conditions link
+    const signUpBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+      /sign\s*up|create\s*account|register/i.test(b.textContent || "") && b.className.includes("welcome")
+    );
+    if (signUpBtn && !document.getElementById("v3619-terms-link")) {
+      const wrap = document.createElement("div");
+      wrap.id = "v3619-terms-link";
+      wrap.style.cssText = "margin:8px 0 10px;font-size:12px;text-align:center;color:#94a3b8;";
+      wrap.innerHTML = 'By signing up, you agree to our <a href="#" style="color:#38bdf8;text-decoration:underline;font-weight:700;">Terms &amp; Conditions</a>';
+      wrap.querySelector("a").onclick = (e) => {
+        e.preventDefault();
+        openSimpleModal("Terms & Conditions", "This application is for authorized TetraPak Production Analytics & Daily Shift Reporting. User credentials and production logs are stored securely for operational reporting only.");
+      };
+      signUpBtn.insertAdjacentElement("beforebegin", wrap);
+    }
+
+    // 3. Login: Save & Auto-fill BOTH Email and Password
+    const loginBtn = Array.from(document.querySelectorAll("button")).find((b) =>
+      /log\s*in|sign\s*in/i.test(b.textContent || "") && b.className.includes("welcome")
+    );
+    if (loginBtn && !loginBtn.__v3619Bound) {
+      loginBtn.__v3619Bound = true;
+      const box = loginBtn.closest("form, .welcome-form, .auth-panel, div");
+      const emailInp = box?.querySelector('input[type="email"], input[id*="email" i], input[placeholder*="email" i], input[placeholder*="gmail" i]');
+      const passInp = box?.querySelector('input[type="password"]');
+      const saved = loadMap(LOGIN_KEY);
+      if (emailInp && saved.email && !emailInp.value) {
+        emailInp.value = saved.email;
+        emailInp.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      if (passInp && saved.pass && !passInp.value) {
+        passInp.value = saved.pass;
+        passInp.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      const saveBoth = () => {
+        if (emailInp?.value || passInp?.value) {
+          saveMap(LOGIN_KEY, { email: emailInp?.value || "", pass: passInp?.value || "" });
+        }
+      };
+      loginBtn.addEventListener("click", saveBoth, true);
+      emailInp?.addEventListener("change", saveBoth);
+      passInp?.addEventListener("change", saveBoth);
+    }
+  }
+
+  /* C. Custom In-App Modal (replaces blocked prompt() on Android WebView) */
+  function openSimpleModal(title, bodyText, isInput, defaultVal, onSave) {
+    document.getElementById("v3619-modal")?.remove();
+    const ov = document.createElement("div");
+    ov.id = "v3619-modal";
+    ov.style.cssText = "position:fixed;inset:0;z-index:999999;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;padding:16px;";
+    ov.innerHTML =
+      '<div style="background:#0f172a;color:#f8fafc;border:1px solid #38bdf8;border-radius:14px;max-width:400px;width:100%;padding:16px;font-family:sans-serif">' +
+      '<div style="font-size:16px;font-weight:800;margin-bottom:10px;color:#38bdf8">' + title + "</div>" +
+      (isInput
+        ? '<textarea id="v3619-m-inp" rows="4" style="width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#fff;font-size:15px"></textarea>'
+        : '<div style="font-size:13.5px;line-height:1.5;color:#cbd5e1">' + bodyText + "</div>") +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">' +
+      '<button type="button" id="v3619-m-close" style="padding:8px 14px;border-radius:8px;border:1px solid #475569;background:#1e293b;color:#e2e8f0;font-weight:700">Close</button>' +
+      (isInput ? '<button type="button" id="v3619-m-save" style="padding:8px 16px;border-radius:8px;border:0;background:#0284c7;color:#fff;font-weight:800">Save</button>' : "") +
+      "</div></div>";
+    document.body.appendChild(ov);
+    if (isInput) {
+      const ta = ov.querySelector("#v3619-m-inp");
+      ta.value = defaultVal || "";
+      ta.focus();
+      ov.querySelector("#v3619-m-save").onclick = () => {
+        if (onSave) onSave(ta.value.trim());
+        ov.remove();
+      };
+    }
+    ov.querySelector("#v3619-m-close").onclick = () => ov.remove();
+  }
+
+  /* D. Working PDF Add Note & Add Photo Bar (Outside iframe, directly on main DOM) */
+  function ensurePdfActionBar(key) {
+    const existing = document.getElementById("v3619-pdf-bar");
+    if (existing) existing.remove();
+    const bar = document.createElement("div");
+    bar.id = "v3619-pdf-bar";
+    bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:14px;z-index:999990;display:flex;gap:10px;justify-content:center;pointer-events:auto;";
+    bar.innerHTML =
+      '<button type="button" id="v3619-btn-note" style="flex:1;max-width:170px;padding:10px 12px;border-radius:10px;border:1px solid #38bdf8;background:#0f172a;color:#38bdf8;font-weight:800;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.4)">📝 Add Note</button>' +
+      '<button type="button" id="v3619-btn-photo" style="flex:1;max-width:170px;padding:10px 12px;border-radius:10px;border:1px solid #38bdf8;background:#0f172a;color:#38bdf8;font-weight:800;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.4)">📷 Add Photo</button>';
+    document.body.appendChild(bar);
+
+    bar.querySelector("#v3619-btn-note").onclick = () => {
+      const m = loadMap(NOTES_KEY);
+      openSimpleModal("PDF Note", "", true, m[key] || "", (val) => {
+        m[key] = val;
+        saveMap(NOTES_KEY, m);
+        if (window.__v3617LastPdf) window.openPdfViewer(window.__v3617LastPdf.title, window.__v3617LastPdf.rawHtml);
+      });
+    };
+
+    bar.querySelector("#v3619-btn-photo").onclick = () => {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = "image/*";
+      inp.onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          const m = loadMap(PHOTOS_KEY);
+          if (!Array.isArray(m[key])) m[key] = [];
+          m[key].push(r.result);
+          saveMap(PHOTOS_KEY, m);
+          if (window.__v3617LastPdf) window.openPdfViewer(window.__v3617LastPdf.title, window.__v3617LastPdf.rawHtml);
+        };
+        r.readAsDataURL(f);
+      };
+      inp.click();
+    };
+
+    // Auto-hide bar when PDF modal closes
+    const obs = new MutationObserver(() => {
+      const openFrame = Array.from(document.querySelectorAll("iframe")).some((f) => f.offsetParent !== null);
+      if (!openFrame) { bar.remove(); obs.disconnect(); }
+    });
+    obs.observe(document.body, { attributes: true, childList: true, subtree: true });
+  }
+
+  function wrapPdfViewerV19() {
+    const orig = window.openPdfViewer;
+    if (typeof orig !== "function" || orig.__v3619Pdf) return;
+    const w = function (title, htmlDoc) {
+      const key = String(title || "pdf").trim();
+      const res = orig.call(this, title, htmlDoc);
+      setTimeout(() => ensurePdfActionBar(key), 120);
+      return res;
+    };
+    w.__v3619Pdf = true;
+    window.openPdfViewer = w;
+  }
+
+  /* E. C-Shift Efficiency: Hide chips on line switch + sync combined Efficiency to report */
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (!t || t.tagName !== "SELECT") return;
+    const id = (t.id || "").toLowerCase();
+    if (id.includes("line") || id.includes("tpreport")) {
+      document.querySelectorAll(".v3618-eff-chips").forEach((box) => {
+        const gid = box.getAttribute("data-gid") || "";
+        const lineMatch = t.value && gid.toLowerCase().includes(String(t.value).toLowerCase());
+        box.style.display = lineMatch ? "flex" : "none";
+      });
+    }
+  }, true);
+
+  function bootV19() {
+    fixAuthUI();
+    wrapPdfViewerV19();
+    fixStopExtraExact();
+    const resBox = document.getElementById("results");
+    if (resBox && !resBox.__v3619Obs) {
+      resBox.__v3619Obs = true;
+      new MutationObserver(() => setTimeout(fixStopExtraExact, 25)).observe(resBox, { childList: true, subtree: true });
+    }
+  }
+  setTimeout(bootV19, 350);
+  setTimeout(bootV19, 1400);
+})();
